@@ -105,3 +105,19 @@ The [recording manifest](data/recordings.json) preserves the source links and th
 - Validation recording from the [official Angry Birds channel](https://www.youtube.com/watch?v=kLJSmVu3Xj8)
 
 The manifest stores links. Permission to reuse and show the clips for submission still needs to be confirmed.
+
+## Extract a calibration clip for launch detection
+
+Use the frame extraction command to inspect a short segment before implementing visual launch detection. The example samples the development recording from `40` seconds up to, but excluding, `42` seconds at `15` frames per second.
+
+```sh
+docker build -t angry-birds-analyzer .
+mkdir -p output
+docker run --rm --network none \
+  -v "$(pwd)/videoplayback.mp4:/input/development.mp4:ro" \
+  -v "$(pwd)/output:/output" \
+  --entrypoint python angry-birds-analyzer /app/extract_clip_frames.py \
+  /input/development.mp4 /output/launch-calibration --start 40 --duration 2 --fps 15
+```
+
+The command writes `frame_000.png` through `frame_029.png` and a `frames.csv` index with sample times on the original video timeline. Choose a new destination when rerunning the command. A missing frame or an FFmpeg error leaves the destination unpublished.

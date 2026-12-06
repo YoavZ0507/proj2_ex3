@@ -7,6 +7,6 @@ RUN apt-get update \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY analyze_shot.py scoring.py video_input.py video_score.py ./
+COPY analyze_shot.py extract_clip_frames.py scoring.py video_input.py video_score.py ./
 
 ENTRYPOINT ["python", "/app/analyze_shot.py"]
