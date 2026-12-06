@@ -49,7 +49,7 @@ def prepare_score_image(frame_bytes: bytes, crop: list[float]) -> bytes:
 def recognize_score(image: bytes, seconds: float) -> int:
     output = subprocess.run(
         [
-            "tesseract", "stdin", "stdout", "-l", "eng", "--psm", "7", "-c",
+            "tesseract", "stdin", "stdout", "-l", "eng", "--psm", "8", "-c",
             "tessedit_char_whitelist=0123456789",
         ],
         input=image,

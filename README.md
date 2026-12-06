@@ -61,7 +61,41 @@ Add `--debug-dir /output` and mount a writable directory at `/output` to save th
 python3 -B -m unittest discover -s tests -v
 ```
 
-The suite uses the Python standard library. It tests score calculation with real values and the single-shot workflow with a mocked reader. It also tests the FFmpeg and Tesseract adapters with mocked subprocess output and video intake with mocked HTTP responses. A CLI test checks the resulting JSON without running external tools. Tests against real media tools, servers, and gameplay recordings are a separate integration step.
+The suite uses the Python standard library. It tests score calculation with real values and the single-shot workflow with a mocked reader. It also tests the FFmpeg and Tesseract adapters with mocked subprocess output and video intake with mocked HTTP responses. A CLI test checks the resulting JSON without running external tools.
+
+### Integration tests
+
+The integration suite generates a short video with known scores. It checks FFmpeg frame extraction, OpenCV cropping and Tesseract recognition, and the full CLI against a local HTTP server. The HTTP test also checks that the download adapter reports a missing file. These tests use real tools and a loopback connection.
+
+```sh
+docker build -t angry-birds-analyzer .
+docker run --rm --network none -v "$(pwd)/integration:/app/integration:ro" \
+  --entrypoint python angry-birds-analyzer -B -m unittest discover -s integration -v
+```
+
+The gameplay check requires the original [development recording](https://www.youtube.com/watch?v=WavzsK_v3wc) as a file you can use or a direct HTTP(S) video URL. Set `ANGRY_BIRDS_SCORE_CROP` to the four crop edges measured on that file. The test uses the original video timeline and checks both scoreboard readings and the gain for each of the first two shots.
+
+| Shot | Sample times | Expected scores | Expected gain |
+| --- | --- | --- | --- |
+| 1 | 4 s and 12 s | 0 and 13,140 | 13,140 |
+| 2 | 12 s and 17 s | 13,140 and 15,970 | 2,830 |
+
+```sh
+# Set this to the measured crop before running, using four space-separated fractions.
+: "${ANGRY_BIRDS_SCORE_CROP:?Set the measured score crop}"
+mkdir -p output
+docker run --rm --network none \
+  -v "$(pwd)/integration:/app/integration:ro" \
+  -v "$(pwd)/data:/app/data:ro" \
+  -v "$(pwd)/videos:/videos:ro" \
+  -v "$(pwd)/output:/output" \
+  -e ANGRY_BIRDS_VIDEO=/videos/development.mp4 \
+  -e ANGRY_BIRDS_SCORE_CROP="$ANGRY_BIRDS_SCORE_CROP" \
+  -e ANGRY_BIRDS_DEBUG_DIR=/output \
+  --entrypoint python angry-birds-analyzer -B -m unittest discover -s integration -v
+```
+
+For a direct URL, set `ANGRY_BIRDS_VIDEO` to that URL and enable network access for the container. The gameplay check is skipped if the recording is unspecified. A supplied recording with a missing crop, an unreadable score, or a score mismatch causes the check to fail.
 
 ## Reference recordings
 
