@@ -1,0 +1,42 @@
+{
+  "game": "Angry Birds",
+  "level": "Poached Eggs 1-21",
+  "annotation_method": "Manual inspection of the public YouTube player. Time ranges are approximate seconds from the start of each video, not frame-accurate timestamps.",
+  "recordings": [
+    {
+      "id": "poached-eggs-1-21-development",
+      "role": "development",
+      "channel": "AngryBirdsNest",
+      "source_url": "https://www.youtube.com/watch?v=WavzsK_v3wc",
+      "reuse_permission_confirmed": false,
+      "bonus_start_window_seconds": [46, 48],
+      "score_before_bonus": 59340,
+      "final_score": 79340,
+      "shots": [
+        {"number": 1, "launch_window_seconds": [4, 6], "score_before": 0, "score_after": 13140},
+        {"number": 2, "launch_window_seconds": [12, 14], "score_before": 13140, "score_after": 15970},
+        {"number": 3, "launch_window_seconds": [17, 19], "score_before": 15970, "score_after": 28340},
+        {"number": 4, "launch_window_seconds": [24, 26], "score_before": 28340, "score_after": 36180},
+        {"number": 5, "launch_window_seconds": [33, 35], "score_before": 36180, "score_after": 48090},
+        {"number": 6, "launch_window_seconds": [40, 42], "score_before": 48090, "score_after": 59340}
+      ]
+    },
+    {
+      "id": "poached-eggs-1-21-validation",
+      "role": "validation",
+      "channel": "Angry Birds",
+      "source_url": "https://www.youtube.com/watch?v=kLJSmVu3Xj8",
+      "reuse_permission_confirmed": false,
+      "bonus_start_window_seconds": [53, 55],
+      "score_before_bonus": 52780,
+      "final_score": 82780,
+      "shots": [
+        {"number": 1, "launch_window_seconds": [7, 9], "score_before": 0, "score_after": 13900},
+        {"number": 2, "launch_window_seconds": [14, 16], "score_before": 13900, "score_after": 16310},
+        {"number": 3, "launch_window_seconds": [19, 21], "score_before": 16310, "score_after": 35920},
+        {"number": 4, "launch_window_seconds": [27, 30], "score_before": 35920, "score_after": 44980},
+        {"number": 5, "launch_window_seconds": [42, 44], "score_before": 44980, "score_after": 52780}
+      ]
+    }
+  ]
+}

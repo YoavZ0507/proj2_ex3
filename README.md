@@ -37,3 +37,12 @@ Points added are the difference between the score just before a launch and the s
 | **5. Validate both recordings in Docker** | Build the image and run the same analyzer and settings on both recordings. Compare the detected launches, point gains, and ranking with the manual references. | Both recordings run through the same container. The evaluation reports missed or extra launches, point discrepancies, and whether the resulting order matches the manual ranking. |
 
 Use the first recording to tune the layout and detection settings. Keep the second recording for independent validation with those settings.
+
+## Reference recordings
+
+The [recording manifest](data/recordings.json) preserves the source links and the manual shot annotations for both Poached Eggs 1–21 attempts. It records launch windows, scores before and after each shot, and the end-of-level bonus separately. The launch windows are approximate and use each YouTube video's original timeline. If a clip is trimmed for analysis, subtract its start offset before comparing timestamps.
+
+- Development recording from [AngryBirdsNest](https://www.youtube.com/watch?v=WavzsK_v3wc)
+- Validation recording from the [official Angry Birds channel](https://www.youtube.com/watch?v=kLJSmVu3Xj8)
+
+The manifest stores links. Permission to reuse and show the clips for submission still needs to be confirmed.
