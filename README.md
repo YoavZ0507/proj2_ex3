@@ -1,6 +1,6 @@
 # Angry Birds Shot Analyzer
 
-This README describes the planned analyzer and the milestones for building it.
+The current prototype measures one manually selected shot. Automatic launch detection, ranking, and reports are planned milestones.
 
 ## Project goal
 
@@ -37,6 +37,31 @@ Points added are the difference between the score just before a launch and the s
 | **5. Validate both recordings in Docker** | Build the image and run the same analyzer and settings on both recordings. Compare the detected launches, point gains, and ranking with the manual references. | Both recordings run through the same container. The evaluation reports missed or extra launches, point discrepancies, and whether the resulting order matches the manual ranking. |
 
 Use the first recording to tune the layout and detection settings. Keep the second recording for independent validation with those settings.
+
+## Run the single-shot prototype
+
+Place a local video file in a folder such as `videos/`. Pick one timestamp just before the launch and another after the score settles, before any end-of-level bonus. Identify the box containing the current score digits and exclude the neighboring high score and labels.
+
+```sh
+docker build -t angry-birds-analyzer .
+docker run --rm --network none -v "$(pwd)/videos:/videos:ro" \
+  angry-birds-analyzer /videos/development.mp4 \
+  --before 4 --after 12 --crop 0.81 0.05 0.88 0.12
+```
+
+`--crop` takes the left, top, right, and bottom edges of the box, as fractions of the full video frame, including any letterboxing. The command uses an example box. Adjust it to the actual local file. The times refer to the start of that file, so adjust them if the video was trimmed.
+
+The tool prints JSON with `score_before`, `score_after`, and `points_added`. The first shot in the development recording is the initial acceptance case. Its annotated scores are `0` and `13140`, so the expected gain is `13140` points.
+
+Add `--debug-dir /output` and mount a writable directory at `/output` to save the two processed score crops. For a direct HTTP(S) video file, pass its URL as the video argument and run with network access. The YouTube links in the recording manifest point to watch pages. The prototype accepts a local copy of the recording or a direct video-file link.
+
+### Unit tests and mocks
+
+```sh
+python3 -B -m unittest discover -s tests -v
+```
+
+The suite uses the Python standard library. It tests score calculation with real values and the single-shot workflow with a mocked reader. It also tests the FFmpeg and Tesseract adapters with mocked subprocess output and video intake with mocked HTTP responses. A CLI test checks the resulting JSON without running external tools. Tests against real media tools, servers, and gameplay recordings are a separate integration step.
 
 ## Reference recordings
 
