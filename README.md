@@ -46,10 +46,10 @@ Place a local video file in a folder such as `videos/`. Pick one timestamp just 
 docker build -t angry-birds-analyzer .
 docker run --rm --network none -v "$(pwd)/videos:/videos:ro" \
   angry-birds-analyzer /videos/development.mp4 \
-  --before 4 --after 12 --crop 0.81 0.05 0.88 0.12
+  --before 4 --after 12 --crop 0.8046875 0.0555555556 0.875 0.1083333333
 ```
 
-`--crop` takes the left, top, right, and bottom edges of the box, as fractions of the full video frame, including any letterboxing. The command uses an example box. Adjust it to the actual local file. The times refer to the start of that file, so adjust them if the video was trimmed.
+`--crop` takes the left, top, right, and bottom edges of the box, as fractions of the full video frame, including any letterboxing. The coordinates above were measured on the 640 × 360 development recording. Adjust them if your file has different framing. The times refer to the start of that file, so adjust them if the video was trimmed.
 
 The tool prints JSON with `score_before`, `score_after`, and `points_added`. The first shot in the development recording is the initial acceptance case. Its annotated scores are `0` and `13140`, so the expected gain is `13140` points.
 

@@ -35,10 +35,19 @@ def prepare_score_image(frame_bytes: bytes, crop: list[float]) -> bytes:
         int(top * height):math.ceil(bottom * height),
         int(left * width):math.ceil(right * width),
     ]
-    enlarged = cv2.resize(digits, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
-    _, binary = cv2.threshold(enlarged, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
-    if np.median(binary) == 0:
-        binary = cv2.bitwise_not(binary)
+    # Angry Birds draws white digits with dark outlines over the sky.
+    light_digits = np.median(digits) < 210 and np.any(digits > 220)
+    scale = 4 if light_digits else 3
+    enlarged = cv2.resize(digits, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    if light_digits:
+        _, binary = cv2.threshold(enlarged, 220, 255, cv2.THRESH_BINARY_INV)
+        x, y, width, height = cv2.boundingRect(cv2.bitwise_not(binary))
+        if width and height:
+            binary = binary[y:y + height, x:x + width]
+    else:
+        _, binary = cv2.threshold(enlarged, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+        if np.median(binary) == 0:
+            binary = cv2.bitwise_not(binary)
     padded = cv2.copyMakeBorder(binary, 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
     encoded, image = cv2.imencode(".png", padded)
     if not encoded:
