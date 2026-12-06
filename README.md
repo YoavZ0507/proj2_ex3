@@ -1,0 +1,39 @@
+# Angry Birds Shot Analyzer
+
+This README describes the planned analyzer and the milestones for building it.
+
+## Project goal
+
+Given a gameplay recording of one Angry Birds level attempt, the analyzer finds each launch and ranks the shots by the points they added. The main question is **which shot contributed the most to the score, and when did it happen?** All game data comes from the recording.
+
+## What the user gets
+
+The analyzer takes a local video file and produces an HTML report with a video player and a ranked table. Clicking a shot's timestamp seeks to its launch in the recording. A CSV export contains the same measurements for comparing runs.
+
+| Rank | Shot | Launch time | Points added | Share of attributed points |
+| --- | --- | --- | --- | --- |
+| 1 | 2 | 00:24 | 18,000 | 50% |
+| 2 | 1 | 00:08 | 12,000 | 33% |
+| 3 | 3 | 00:41 | 6,000 | 17% |
+
+Points added are the difference between the score just before a launch and the score after the action settles. The share divides those points by the total points confidently attributed to shots in that attempt. End-of-level bonuses are excluded. If score changes overlap or the bonus cannot be separated, the affected shot still appears with its timestamp and an uncertain status. Its score and rank are left blank. If the total confidently attributed score is zero, percentage shares are left blank.
+
+## Technical workflow
+
+1. **FFmpeg** extracts video frames with timestamps.
+2. **OpenCV** examines the slingshot area for launches and crops the on-screen score for text recognition.
+3. **Tesseract** reads the score. **Python** checks readings across neighboring frames and matches score changes to launch times.
+4. **Python** calculates points and percentage shares, ranks the shots, and writes the HTML and CSV reports.
+5. **Docker** packages the entire analyzer and its dependencies in one container. The container reads the video from a mounted input directory and writes the reports to a mounted output directory.
+
+## Milestones
+
+| Milestone | Work | Completion check |
+| --- | --- | --- |
+| **1. Select and annotate two recordings** | Choose two separately recorded attempts with multiple shots, a visible slingshot, and a readable score. Prefer the same level and game version. Confirm permission to use and show the clips. Record each launch time, the score before and after each shot, and the start of any end-of-level bonus. | Both recordings have a manual reference table for validation. |
+| **2. Measure the impact of one shot** | Extract frames around a manually marked launch, crop the scoreboard, and read the score before and after the shot settles. | The tool reproduces the manually calculated point gain for one shot in the first recording. |
+| **3. Detect launches automatically** | Use the visual sequence around the slingshot to distinguish a release from pulling back or canceling a shot. Emit one timestamp per detected launch. | The first recording produces a launch list that can be compared with the manual timestamps. |
+| **4. Build the ranking and reports** | Combine launch timestamps with score readings. Rank shots with attributable points, flag uncertain shots, and generate the HTML report and CSV. | One video produces a ranked report, and clicking a timestamp seeks to the corresponding launch. |
+| **5. Validate both recordings in Docker** | Build the image and run the same analyzer and settings on both recordings. Compare the detected launches, point gains, and ranking with the manual references. | Both recordings run through the same container. The evaluation reports missed or extra launches, point discrepancies, and whether the resulting order matches the manual ranking. |
+
+Use the first recording to tune the layout and detection settings. Keep the second recording for independent validation with those settings.
