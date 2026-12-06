@@ -13,7 +13,7 @@ class SlingshotState(Enum):
 
 
 def detect_launches(observations: Iterable[tuple[float, SlingshotState]]) -> list[float]:
-    """Return observed release times for shots seen ready, stretched, and released.
+    """Return release times after a ready observation, even if no stretch was seen.
 
     After a release or a loss of visibility, require a new ready observation.
     The timestamps are seconds from the start of the video.
@@ -32,7 +32,7 @@ def detect_launches(observations: Iterable[tuple[float, SlingshotState]]) -> lis
         elif state is SlingshotState.STRETCHED and phase in (SlingshotState.READY, SlingshotState.STRETCHED):
             phase = SlingshotState.STRETCHED
         else:
-            if state is SlingshotState.RELEASED and phase is SlingshotState.STRETCHED:
+            if state is SlingshotState.RELEASED and phase in (SlingshotState.READY, SlingshotState.STRETCHED):
                 launches.append(seconds)
             phase = SlingshotState.UNKNOWN
 

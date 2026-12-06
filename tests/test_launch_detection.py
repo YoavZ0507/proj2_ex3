@@ -19,14 +19,18 @@ class LaunchDetectionTests(unittest.TestCase):
         states = SlingshotState
         for sequence in (
             (),
-            (states.READY, states.RELEASED),
+            (states.RELEASED,),
             (states.STRETCHED, states.RELEASED),
-            (states.READY, states.STRETCHED, states.READY, states.RELEASED),
+            (states.READY, states.STRETCHED, states.READY),
             (states.READY, states.STRETCHED, states.UNKNOWN, states.RELEASED),
             (states.READY, states.STRETCHED, states.UNKNOWN, states.STRETCHED, states.RELEASED),
         ):
             with self.subTest(sequence=sequence):
                 self.assertEqual(detect_launches(enumerate(sequence)), [])
+
+    def test_records_a_visible_release_when_the_stretch_was_not_sampled(self):
+        states = SlingshotState
+        self.assertEqual(detect_launches([(4.4, states.READY), (4.6, states.RELEASED)]), [4.6])
 
     def test_requires_a_new_ready_observation_between_launches(self):
         states = SlingshotState
