@@ -8,6 +8,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY analyze_shot.py extract_clip_frames.py scoring.py video_input.py video_score.py ./
-COPY launch_detection.py slingshot_classifier.py ./
+COPY analyze_launches.py launch_detection.py slingshot_classifier.py ./
 
 ENTRYPOINT ["python", "/app/analyze_shot.py"]

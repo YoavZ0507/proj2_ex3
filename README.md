@@ -121,3 +121,16 @@ docker run --rm --network none \
 ```
 
 The command writes `frame_000.png` through `frame_029.png` and a `frames.csv` index with sample times on the original video timeline. Choose a new destination when rerunning the command. A missing frame or an FFmpeg error leaves the destination unpublished.
+
+## Analyze the extracted frames
+
+The launch command reads frames in CSV order and sends them through one classifier instance. Use reference PNGs cropped around the fork and each bird kind at the same scale as the sampled frames. The following example assumes the calibration output is in `output/launch-calibration/` and the reference PNGs are in `output/templates/`.
+
+```sh
+docker run --rm --network none -v "$(pwd)/output:/output:ro" \
+  --entrypoint python angry-birds-analyzer /app/analyze_launches.py \
+  /output/launch-calibration/frames.csv --fork-template /output/templates/fork.png \
+  --bird-template red=/output/templates/red.png --bird-template yellow=/output/templates/yellow.png
+```
+
+The command prints JSON such as `{"launch_times_seconds": [40.8]}`. The launch pipeline has been tested with mocked image reads and visual detections. Template calibration and validation on the recordings are the next step.
