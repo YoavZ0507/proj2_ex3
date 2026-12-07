@@ -1,6 +1,6 @@
 # Angry Birds Shot Analyzer
 
-The current prototype measures one manually selected shot and detects launches on the development recording. Independent launch validation, ranking, and reports are upcoming milestones.
+The full report command connects launch detection, score verification, ranking, and report generation. The Docker run on the development recording matched all six manually annotated launches and point gains. Independent validation on the second recording is still pending.
 
 ## Project goal
 
@@ -17,6 +17,26 @@ The analyzer takes a local video file and produces an HTML report with a video p
 | 3 | 3 | 00:41 | 6,000 | 17% |
 
 Points added are the difference between the score just before a launch and the score after the action settles. The share divides those points by the total points confidently attributed to shots in that attempt. End-of-level bonuses are excluded. If score changes overlap or the bonus cannot be separated, the affected shot still appears with its timestamp and an uncertain status. Its score and rank are left blank. If the total confidently attributed score is zero, percentage shares are left blank.
+
+The `write_report()` function in [reporting.py](reporting.py) takes ranked results, a local video path, and a new output directory. It writes `report.html` and `shots.csv` together. The HTML locates the video relative to the output directory, so keep the same directory layout when moving the files or mounting them into Docker.
+
+## Run the full report command
+
+Use the development reference frames extracted in [the calibration instructions](#run-the-calibrated-launch-checks). Mount the video, reference frames, and report destination under one shared directory so the HTML can locate the video after the container exits.
+
+```sh
+docker build -t angry-birds-analyzer .
+docker run --rm --network none -v "$(pwd):/workspace" \
+  --entrypoint python angry-birds-analyzer /app/analyze_video.py \
+  /workspace/videoplayback.mp4 /workspace/output/shot-report \
+  --reference-frames /workspace/output/development \
+  --score-crop 0.8046875 0.0555555556 0.875 0.1083333333 \
+  --bonus-start 46
+```
+
+The report command reads the video duration, extracts frames at the calibration profile's frame rate, and produces the two reports in the new destination. Intermediate frames are temporary. The development run uses `46` seconds as a manually checked cutoff before the bonus. Use a cutoff that matches the recording you are analyzing. When the flag is omitted, the last shot appears as uncertain.
+
+The full Docker run on the development recording matched all six manually annotated launch windows and all six score gains. The report attributed 59,340 points to the six shots.
 
 ## Technical workflow
 

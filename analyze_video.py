@@ -1,0 +1,115 @@
+"""Analyze an Angry Birds recording and write the HTML and CSV shot reports."""
+
+import argparse
+import csv
+import json
+import math
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+from analyze_launches import analyze_frames, read_image, read_manifest
+from extract_clip_frames import extract_clip_frames
+from launch_calibration import read_calibration
+from ranking import rank_shots
+from reporting import write_report
+from slingshot_classifier import SlingshotClassifier
+from video_score import score_sampled_shots
+
+
+DEFAULT_PROFILE = Path(__file__).resolve().parent / "data" / "launch-calibration.json"
+
+
+def probe_video_duration(video: Path) -> float:
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+            "stream=duration:format=duration", "-of", "json", str(video),
+        ],
+        capture_output=True,
+        check=True,
+    )
+    metadata = json.loads(result.stdout)
+    streams = metadata.get("streams", [])
+    if not streams:
+        raise ValueError(f"No video stream found in {video}.")
+    for source in (streams[0], metadata.get("format", {})):
+        try:
+            duration = float(source.get("duration", ""))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(duration) and duration > 0:
+            return duration
+    raise ValueError(f"Could not determine the video duration: {video}")
+
+
+def analyze_video(
+    video: Path,
+    output_dir: Path,
+    *,
+    reference_frames: Path,
+    score_crop: list[float],
+    bonus_start_seconds: float | None = None,
+    profile: Path = DEFAULT_PROFILE,
+) -> tuple[Path, Path]:
+    """Run the calibrated analyzer from one local recording to both reports."""
+    if not video.is_file():
+        raise FileNotFoundError(f"Video file does not exist: {video}")
+    if output_dir.exists():
+        raise FileExistsError(f"Report directory already exists: {output_dir}")
+
+    calibration = read_calibration(profile, reference_frames, read_image)
+    duration = probe_video_duration(video)
+    if bonus_start_seconds is not None and not 0 < bonus_start_seconds <= duration:
+        raise ValueError("The bonus start time must fall within the video.")
+    sample_count = max(1, math.floor(duration * calibration.fps))
+    # Request only complete sample periods. The half-sample margin keeps the
+    # extractor's ceiling from adding a frame because of float rounding.
+    sample_duration = (sample_count - 0.5) / calibration.fps
+
+    with TemporaryDirectory(prefix="angry-birds-analysis-") as directory:
+        manifest = extract_clip_frames(
+            video, Path(directory) / "frames", start=0, duration=sample_duration, fps=calibration.fps
+        )
+        classifier = SlingshotClassifier(calibration.locate_bird, calibration.max_gap_frames)
+        grace = (calibration.max_gap_frames + 0.5) / calibration.fps
+        launch_times = analyze_frames(manifest, read_image, classifier.observe, unknown_grace_seconds=grace)
+        shots = score_sampled_shots(
+            launch_times, read_manifest(manifest), score_crop, bonus_start_seconds=bonus_start_seconds
+        )
+        return write_report(rank_shots(shots), video, output_dir)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("video", type=Path, help="Path to a local video file")
+    parser.add_argument("output", type=Path, help="New directory for report.html and shots.csv")
+    parser.add_argument("--profile", type=Path, default=DEFAULT_PROFILE, help="Launch calibration JSON")
+    parser.add_argument("--reference-frames", type=Path, required=True, help="Calibrated development PNGs")
+    parser.add_argument(
+        "--score-crop", type=float, nargs=4, required=True, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
+        help="Edges of the scoreboard crop as fractions of the video frame",
+    )
+    parser.add_argument("--bonus-start", type=float, help="Known start of the end-of-level bonus in seconds")
+    args = parser.parse_args(argv)
+
+    try:
+        html, csv_report = analyze_video(
+            args.video,
+            args.output,
+            reference_frames=args.reference_frames,
+            score_crop=args.score_crop,
+            bonus_start_seconds=args.bonus_start,
+            profile=args.profile,
+        )
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.decode("utf-8", errors="replace").strip()
+        parser.exit(1, f"{error.cmd[0]} failed: {detail or error.returncode}\n")
+    except (csv.Error, ImportError, OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+
+    print(json.dumps({"html": str(html), "csv": str(csv_report)}))
+
+
+if __name__ == "__main__":
+    main()
