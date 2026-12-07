@@ -1,6 +1,7 @@
 """Identify launches from time-ordered observations of the slingshot."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from enum import Enum, auto
 import math
 
@@ -12,23 +13,59 @@ class SlingshotState(Enum):
     UNKNOWN = auto()
 
 
+@dataclass(frozen=True)
+class LaunchObservation:
+    """A timed slingshot state with an optional bird offset in fork widths."""
+
+    seconds: float
+    state: SlingshotState
+    bird_offset: tuple[float, float] | None = None
+
+
+@dataclass(frozen=True)
+class PullSample:
+    seconds: float
+    bird_offset: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class LaunchEvent:
+    launch_seconds: float
+    pull_start_seconds: float | None = None
+    last_stretched_sample: PullSample | None = None
+
+
 def detect_launches(
     observations: Iterable[tuple[float, SlingshotState]], *, unknown_grace_seconds: float = 0
 ) -> list[float]:
-    """Return release times after a ready observation, even if no stretch was seen.
+    """Return release times after a ready observation, even if no stretch was seen."""
+    events = detect_launch_events(
+        (LaunchObservation(seconds, state) for seconds, state in observations),
+        unknown_grace_seconds=unknown_grace_seconds,
+    )
+    return [event.launch_seconds for event in events]
+
+
+def detect_launch_events(
+    observations: Iterable[LaunchObservation], *, unknown_grace_seconds: float = 0
+) -> list[LaunchEvent]:
+    """Record each release, the first observed stretch, and the last known held position.
 
     After a release or a loss of visibility beyond the grace period, require a new ready observation.
     The timestamps are seconds from the start of the video.
     """
     if not math.isfinite(unknown_grace_seconds) or unknown_grace_seconds < 0:
         raise ValueError("The visibility grace period must be finite and non-negative.")
-    launches: list[float] = []
+    launches: list[LaunchEvent] = []
     phase = SlingshotState.UNKNOWN
     previous_seconds = -1.0
     last_held_seconds = -1.0
     lost_visibility = False
+    pull_start_seconds: float | None = None
+    last_stretched_sample: PullSample | None = None
 
-    for seconds, state in observations:
+    for observation in observations:
+        seconds, state = observation.seconds, observation.state
         if not math.isfinite(seconds) or seconds < 0 or seconds <= previous_seconds:
             raise ValueError("Observation times must be finite, non-negative, and strictly increasing.")
         previous_seconds = seconds
@@ -40,7 +77,13 @@ def detect_launches(
             phase = SlingshotState.READY
             last_held_seconds = seconds
             lost_visibility = False
+            pull_start_seconds = None
+            last_stretched_sample = None
         elif state is SlingshotState.STRETCHED and phase in (SlingshotState.READY, SlingshotState.STRETCHED):
+            if phase is SlingshotState.READY:
+                pull_start_seconds = seconds
+            if observation.bird_offset is not None:
+                last_stretched_sample = PullSample(seconds, observation.bird_offset)
             phase = SlingshotState.STRETCHED
             last_held_seconds = seconds
             lost_visibility = False
@@ -48,7 +91,7 @@ def detect_launches(
             lost_visibility = True
         else:
             if state is SlingshotState.RELEASED and phase in (SlingshotState.READY, SlingshotState.STRETCHED):
-                launches.append(seconds)
+                launches.append(LaunchEvent(seconds, pull_start_seconds, last_stretched_sample))
             phase = SlingshotState.UNKNOWN
             lost_visibility = False
 
