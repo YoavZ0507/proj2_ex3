@@ -39,6 +39,16 @@ class SlingshotClassifierTests(unittest.TestCase):
                 states = [classifier.observe(sentinel.frame) for _ in sequence]
                 self.assertNotIn(SlingshotState.RELEASED, states)
 
+    def test_calibrated_classifier_requires_visible_forward_motion_after_a_gap(self):
+        ready = BirdPosition("red", 0, 0)
+        flight = BirdPosition("red", 1.5, -0.2)
+        for gap, expected in [(2, SlingshotState.RELEASED), (5, SlingshotState.UNKNOWN)]:
+            with self.subTest(gap=gap):
+                sequence = [ready, *([None] * gap), flight]
+                classifier = SlingshotClassifier(Mock(side_effect=sequence), max_gap_frames=5)
+                states = [classifier.observe(sentinel.frame) for _ in sequence]
+                self.assertEqual(states, [SlingshotState.READY, *([SlingshotState.UNKNOWN] * gap), expected])
+
 
 class OpenCVBirdLocatorTests(unittest.TestCase):
     def test_camera_motion_does_not_change_the_bird_position_relative_to_the_fork(self):

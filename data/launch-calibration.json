@@ -1,0 +1,22 @@
+{
+  "fps": 15,
+  "max_gap_frames": 5,
+  "fork": {"frame": "frame_619.png", "box": [131, 176, 153, 241], "anchor": [11, 11]},
+  "birds": [
+    {"kind": "blue", "state": "READY", "frame": "frame_054.png", "box": [183, 182, 192, 195]},
+    {"kind": "blue", "state": "STRETCHED", "frame": "frame_063.png", "box": [145, 190, 157, 202]},
+    {"kind": "blue", "state": "STRETCHED", "frame": "frame_381.png", "box": [149, 199, 160, 212]},
+    {"kind": "blue", "state": "RELEASED", "frame": "frame_070.png", "box": [157, 177, 170, 192]},
+    {"kind": "blue", "state": "RELEASED", "frame": "frame_385.png", "box": [159, 173, 173, 187]},
+    {"kind": "red", "state": "READY", "frame": "frame_180.png", "box": [183, 179, 198, 194]},
+    {"kind": "red", "state": "STRETCHED", "frame": "frame_189.png", "box": [148, 190, 164, 205]},
+    {"kind": "red", "state": "STRETCHED", "frame": "frame_501.png", "box": [152, 193, 166, 208]},
+    {"kind": "red", "state": "RELEASED", "frame": "frame_195.png", "box": [161, 174, 178, 190]},
+    {"kind": "red", "state": "RELEASED", "frame": "frame_510.png", "box": [153, 160, 169, 177]},
+    {"kind": "yellow", "state": "READY", "frame": "frame_600.png", "box": [188, 178, 203, 194]},
+    {"kind": "yellow", "state": "STRETCHED", "frame": "frame_609.png", "box": [146, 188, 165, 207]},
+    {"kind": "yellow", "state": "STRETCHED", "frame": "frame_258.png", "box": [148, 187, 165, 204]},
+    {"kind": "yellow", "state": "RELEASED", "frame": "frame_619.png", "box": [160, 172, 179, 190]},
+    {"kind": "yellow", "state": "RELEASED", "frame": "frame_267.png", "box": [194, 170, 211, 186]}
+  ]
+}

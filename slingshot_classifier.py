@@ -21,34 +21,70 @@ class BirdPosition:
     y: float
 
 
+@dataclass(frozen=True)
+class BirdMatch:
+    position: BirdPosition
+    state: SlingshotState
+    confidence: float
+
+
 class SlingshotClassifier:
-    def __init__(self, locate_bird: Callable[["NDArray[np.uint8]"], BirdPosition | None]):
+    def __init__(
+        self,
+        locate_bird: Callable[["NDArray[np.uint8]"], BirdPosition | list[BirdMatch] | None],
+        max_gap_frames: int = 1,
+    ):
+        if max_gap_frames < 1:
+            raise ValueError("The maximum gap must be at least one frame.")
         self._locate_bird = locate_bird
-        self._previous_bird: BirdPosition | None = None
-        self._previous_state = SlingshotState.UNKNOWN
+        self._max_gap_frames = max_gap_frames
+        self._held_bird: BirdPosition | None = None
+        self._frames_since_held = 0
 
     def observe(self, frame: "NDArray[np.uint8]") -> SlingshotState:
-        bird = self._locate_bird(frame)
-        state = SlingshotState.UNKNOWN
+        self._frames_since_held += 1
+        if self._frames_since_held > self._max_gap_frames:
+            self._held_bird = None
+        matches = self._locate_bird(frame)
+        if isinstance(matches, BirdPosition):
+            matches = self._position_matches(matches)
+        matches = matches or []
 
-        if bird is not None:
-            previous = self._previous_bird
-            if (
-                previous is not None
-                and self._previous_state in (SlingshotState.READY, SlingshotState.STRETCHED)
-                and bird.kind == previous.kind
-                and bird.x >= 1.0
-                and bird.x - previous.x >= 0.75
-            ):
-                state = SlingshotState.RELEASED
-            elif bird.x < -0.55:
-                state = SlingshotState.STRETCHED
-            elif abs(bird.x) <= 0.55 and abs(bird.y) <= 0.75:
-                state = SlingshotState.READY
+        held = self._held_bird
+        if held is not None and any(
+            match.state is SlingshotState.RELEASED
+            and match.position.kind == held.kind
+            and match.position.x - held.x >= 0.75
+            for match in matches
+        ):
+            self._held_bird = None
+            return SlingshotState.RELEASED
 
-        self._previous_bird = bird
-        self._previous_state = state
-        return state
+        ready = max((match for match in matches if match.state is SlingshotState.READY),
+                    key=lambda match: match.confidence, default=None)
+        stretched = max((match for match in matches if match.state is SlingshotState.STRETCHED
+                         and (held is None or match.position.kind == held.kind)),
+                        key=lambda match: match.confidence, default=None)
+        if ready is not None and (stretched is None or held is None or ready.confidence > stretched.confidence):
+            self._held_bird = ready.position
+            self._frames_since_held = 0
+            return SlingshotState.READY
+        if stretched is not None:
+            if held is not None:
+                self._held_bird = stretched.position
+                self._frames_since_held = 0
+            return SlingshotState.STRETCHED
+        return SlingshotState.UNKNOWN
+
+    @staticmethod
+    def _position_matches(bird: BirdPosition) -> list[BirdMatch]:
+        if bird.x >= 1.0:
+            return [BirdMatch(bird, SlingshotState.RELEASED, 1.0)]
+        if bird.x < -0.55:
+            return [BirdMatch(bird, SlingshotState.STRETCHED, 1.0)]
+        if abs(bird.x) <= 0.55 and abs(bird.y) <= 0.75:
+            return [BirdMatch(bird, SlingshotState.READY, 1.0)]
+        return []
 
 
 class OpenCVBirdLocator:

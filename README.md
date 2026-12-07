@@ -1,6 +1,6 @@
 # Angry Birds Shot Analyzer
 
-The current prototype measures one manually selected shot. Automatic launch detection, ranking, and reports are planned milestones.
+The current prototype measures one manually selected shot and detects launches on the development recording. Independent launch validation, ranking, and reports are upcoming milestones.
 
 ## Project goal
 
@@ -133,4 +133,48 @@ docker run --rm --network none -v "$(pwd)/output:/output:ro" \
   --bird-template red=/output/templates/red.png --bird-template yellow=/output/templates/yellow.png
 ```
 
-The command prints JSON such as `{"launch_times_seconds": [40.8]}`. The launch pipeline has been tested with mocked image reads and visual detections. Template calibration and validation on the recordings are the next step.
+The command prints JSON such as `{"launch_times_seconds": [40.8]}`. The template flags are useful for experiments with individual reference images.
+
+### Run the calibrated launch checks
+
+The [calibration profile](data/launch-calibration.json) specifies reference crops from the development recording for the fork and for blue, red, and yellow birds. The locator compares each bird pose in its expected area relative to the fork. It can bridge a short gap in visibility when the same bird is subsequently seen moving forward.
+
+First extract the development recording from time zero at 15 fps so the profile can load its numbered reference frames. Reuse the two-second clip extracted above for the calibration check.
+
+```sh
+docker run --rm --network none \
+  -v "$(pwd)/videoplayback.mp4:/input/development.mp4:ro" \
+  -v "$(pwd)/output:/output" \
+  --entrypoint python angry-birds-analyzer /app/extract_clip_frames.py \
+  /input/development.mp4 /output/development --start 0 --duration 64 --fps 15
+
+docker run --rm --network none -v "$(pwd)/output:/output:ro" \
+  --entrypoint python angry-birds-analyzer /app/analyze_launches.py \
+  /output/development/frames.csv --profile /app/data/launch-calibration.json \
+  --reference-frames /output/development
+```
+
+The development run produced six launch times within the manually annotated windows, with no extra detections.
+
+| Shot | Time in seconds |
+| --- | ---: |
+| 1 | 4.666667 |
+| 2 | 13.000000 |
+| 3 | 17.800000 |
+| 4 | 25.666667 |
+| 5 | 34.000000 |
+| 6 | 41.266667 |
+
+Run the automated launch checks with the same extracted frames.
+
+```sh
+docker run --rm --network none \
+  -v "$(pwd)/output:/output:ro" \
+  -v "$(pwd)/integration:/app/integration:ro" \
+  -v "$(pwd)/data/recordings.json:/app/data/recordings.json:ro" \
+  -e ANGRY_BIRDS_LAUNCH_DEV_FRAMES=/output/development \
+  -e ANGRY_BIRDS_LAUNCH_CLIP_FRAMES=/output/launch-calibration \
+  --entrypoint python angry-birds-analyzer -B -m unittest discover -s integration -p test_launch_recordings.py -v
+```
+
+To validate the second recording, extract it separately at 15 fps using its original timeline, then pass `ANGRY_BIRDS_LAUNCH_VALIDATION_FRAMES` with the location of that output inside the container. Keep the development reference frames and profile unchanged for the validation run. The check reports missed shot numbers and extra detection times.

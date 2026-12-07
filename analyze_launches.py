@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
+from launch_calibration import read_calibration
 from launch_detection import SlingshotState, detect_launches
 from slingshot_classifier import OpenCVBirdLocator, SlingshotClassifier
 
@@ -39,6 +40,8 @@ def analyze_frames(
     manifest: Path,
     read_frame: Callable[[Path], Frame | None],
     classify_frame: Callable[[Frame], SlingshotState],
+    *,
+    unknown_grace_seconds: float = 0,
 ) -> list[float]:
     def observations() -> Iterator[tuple[float, SlingshotState]]:
         for frame_path, timestamp in read_manifest(manifest):
@@ -47,7 +50,7 @@ def analyze_frames(
                 raise ValueError(f"Could not read PNG frame: {frame_path}")
             yield timestamp, classify_frame(frame)
 
-    return detect_launches(observations())
+    return detect_launches(observations(), unknown_grace_seconds=unknown_grace_seconds)
 
 
 def read_image(path: Path) -> "NDArray[np.uint8] | None":
@@ -68,27 +71,39 @@ def read_template(path: Path) -> "NDArray[np.uint8]":
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path, help="Path to frames.csv next to the sampled PNG frames")
-    parser.add_argument("--fork-template", type=Path, required=True, help="Grayscale reference for the fork")
+    templates = parser.add_mutually_exclusive_group(required=True)
+    templates.add_argument("--fork-template", type=Path, help="Grayscale reference for the fork")
+    templates.add_argument("--profile", type=Path, help="Calibrated launch reference boxes and sampling rate")
+    parser.add_argument("--reference-frames", type=Path, help="Directory containing the profile's reference PNGs")
     parser.add_argument(
-        "--bird-template", action="append", required=True, metavar="KIND=PATH",
+        "--bird-template", action="append", default=[], metavar="KIND=PATH",
         help="Reference image for a bird kind. Repeat for each kind.",
     )
     args = parser.parse_args(argv)
 
     try:
-        bird_paths: dict[str, Path] = {}
-        for entry in args.bird_template:
-            kind, _, path = entry.partition("=")
-            if not kind.strip() or not path.strip():
-                raise ValueError("Provide each --bird-template as KIND=PATH.")
-            if kind in bird_paths:
-                raise ValueError(f"Duplicate bird template kind: {kind}")
-            bird_paths[kind] = Path(path)
-
-        fork_template = read_template(args.fork_template)
-        bird_templates = {kind: read_template(path) for kind, path in bird_paths.items()}
-        classify = SlingshotClassifier(OpenCVBirdLocator(fork_template, bird_templates))
-        launch_times = analyze_frames(args.manifest, read_image, classify.observe)
+        if args.profile:
+            if not args.reference_frames or args.bird_template:
+                raise ValueError("Use --reference-frames with --profile to locate the calibrated PNGs.")
+            calibration = read_calibration(args.profile, args.reference_frames, read_image)
+            classifier = SlingshotClassifier(calibration.locate_bird, calibration.max_gap_frames)
+            # A half-sample margin allows for the CSV's rounded timestamps.
+            grace = (calibration.max_gap_frames + 0.5) / calibration.fps
+        else:
+            if not args.bird_template or args.reference_frames:
+                raise ValueError("Provide --bird-template KIND=PATH with --fork-template.")
+            fork_template = read_template(args.fork_template)
+            bird_templates = {}
+            for entry in args.bird_template:
+                kind, _, path = entry.partition("=")
+                if not kind.strip() or not path.strip():
+                    raise ValueError("Provide each --bird-template as KIND=PATH.")
+                if kind in bird_templates:
+                    raise ValueError(f"Duplicate bird template kind: {kind}")
+                bird_templates[kind] = read_template(Path(path))
+            classifier = SlingshotClassifier(OpenCVBirdLocator(fork_template, bird_templates))
+            grace = 0
+        launch_times = analyze_frames(args.manifest, read_image, classifier.observe, unknown_grace_seconds=grace)
     except (csv.Error, ImportError, OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

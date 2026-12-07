@@ -32,6 +32,12 @@ class LaunchDetectionTests(unittest.TestCase):
         states = SlingshotState
         self.assertEqual(detect_launches([(4.4, states.READY), (4.6, states.RELEASED)]), [4.6])
 
+    def test_calibrated_grace_requires_a_release_within_a_short_visibility_gap(self):
+        states = SlingshotState
+        held = [(4.2, states.READY), (4.4, states.STRETCHED), (4.5, states.UNKNOWN)]
+        self.assertEqual(detect_launches([*held, (4.6, states.RELEASED)], unknown_grace_seconds=0.35), [4.6])
+        self.assertEqual(detect_launches([*held, (4.9, states.RELEASED)], unknown_grace_seconds=0.35), [])
+
     def test_requires_a_new_ready_observation_between_launches(self):
         states = SlingshotState
         observations = enumerate((
