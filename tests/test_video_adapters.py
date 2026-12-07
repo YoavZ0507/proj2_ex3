@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 
 from analyze_shot import main
 from video_input import local_video
-from video_score import extract_frame, read_score, recognize_score
+from video_score import extract_frame, read_score, recognize_score, score_sampled_shots
 
 
 class VideoScoreTests(unittest.TestCase):
@@ -59,6 +59,21 @@ class VideoScoreTests(unittest.TestCase):
         extract.assert_called_once_with(video, 12.0)
         prepare.assert_called_once_with(b"video frame", crop)
         recognize.assert_called_once_with(b"processed crop", 12.0)
+
+    @patch("video_score.recognize_score")
+    @patch("video_score.prepare_score_image", return_value=b"processed crop")
+    def test_score_sampled_shots_reads_pngs_and_skips_unreadable_frames(self, prepare, recognize):
+        crop = [0.8, 0.0, 1.0, 0.2]
+        recognize.side_effect = [ValueError("Unreadable score"), 100, 100, 102, 102]
+        with TemporaryDirectory() as directory:
+            frames = [(Path(directory) / f"{seconds}.png", seconds) for seconds in [3.7, 3.8, 3.9, 11.8, 11.9, 12.0]]
+            for path, _ in frames:
+                path.write_bytes(b"sampled frame")
+            shot, = score_sampled_shots([4], frames, crop, bonus_start_seconds=12)
+
+        self.assertEqual((shot.score_before, shot.score_after, shot.points_added), (100, 102, 2))
+        self.assertEqual([entry.args[1] for entry in recognize.call_args_list], [3.9, 3.8, 3.7, 11.9, 11.8])
+        prepare.assert_called_with(b"sampled frame", crop)
 
 
 class VideoInputTests(unittest.TestCase):

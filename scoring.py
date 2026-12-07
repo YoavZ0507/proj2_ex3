@@ -1,18 +1,37 @@
 """Score calculations from readings at shot boundaries."""
 
+from bisect import bisect_left
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from itertools import pairwise
 import math
+from pathlib import Path
 
 
 @dataclass(frozen=True)
 class ShotScore:
     shot_number: int
     launch_time_seconds: float
-    score_before: int
-    score_after: int
-    points_added: int
+    score_before: int | None
+    score_after: int | None
+    points_added: int | None
+    issue: str | None = None
+    score_before_seconds: float | None = None
+    score_after_seconds: float | None = None
+
+
+@dataclass(frozen=True)
+class _BoundaryScore:
+    score: int | None = None
+    seconds: float | None = None
+    issue: str | None = None
+
+
+def _validate_times(times: list[float], label: str) -> None:
+    if any(not math.isfinite(seconds) or seconds < 0 for seconds in times) or any(
+        start >= end for start, end in pairwise(times)
+    ):
+        raise ValueError(f"{label} must be finite, non-negative, and strictly increasing.")
 
 
 def points_added(before: int, after: int) -> int:
@@ -44,10 +63,7 @@ def measure_shots(
     of the end-of-level bonus.
     """
     boundaries = [*launch_times, end_seconds]
-    if any(not math.isfinite(seconds) or seconds < 0 for seconds in boundaries) or any(
-        start >= end for start, end in pairwise(boundaries)
-    ):
-        raise ValueError("Shot boundaries must be finite, non-negative, and strictly increasing.")
+    _validate_times(boundaries, "Shot boundaries")
     if len(boundaries) == 1:
         return []
 
@@ -61,4 +77,67 @@ def measure_shots(
             raise ValueError(f"Shot {number} ({before} -> {after}): {error}") from error
         shots.append(ShotScore(number, launch, before, after, gain))
         before = after
+    return shots
+
+
+def _confirm_score(
+    samples: list[tuple[Path, float]], read_score: Callable[[Path, float], int | None]
+) -> _BoundaryScore:
+    latest = None
+    for path, seconds in reversed(samples):
+        score = read_score(path, seconds)
+        if score is None or score < 0:
+            continue
+        if latest is None:
+            latest = (score, seconds)
+        elif score == latest[0]:
+            return _BoundaryScore(score, latest[1])
+        else:
+            return _BoundaryScore(issue="The latest readable scores disagree")
+    return _BoundaryScore(issue="Fewer than two readable scores")
+
+
+def measure_verified_shots(
+    launch_times: Iterable[float],
+    frames: Iterable[tuple[Path, float]],
+    read_score: Callable[[Path, float], int | None],
+    *,
+    bonus_start_seconds: float | None = None,
+) -> list[ShotScore]:
+    """Confirm each shared boundary from up to five recent frames strictly before it."""
+    launches = list(launch_times)
+    boundaries = launches if bonus_start_seconds is None else [*launches, bonus_start_seconds]
+    _validate_times(boundaries, "Shot boundaries")
+    if not launches:
+        return []
+
+    samples = list(frames)
+    sample_times = [seconds for _, seconds in samples]
+    _validate_times(sample_times, "Frame timestamps")
+
+    confirmed = []
+    first_sample = 0
+    last_score = None
+    for boundary in boundaries:
+        end = bisect_left(sample_times, boundary, lo=first_sample)
+        start = bisect_left(sample_times, boundary - 0.4, lo=max(first_sample, end - 5), hi=end)
+        reading = _confirm_score(samples[start:end], read_score)
+        if reading.score is not None:
+            if last_score is not None and reading.score < last_score:
+                reading = _BoundaryScore(issue=f"The score decreased from {last_score} to {reading.score}")
+            else:
+                last_score = reading.score
+        confirmed.append(reading)
+        first_sample = end
+
+    if bonus_start_seconds is None:
+        confirmed.append(_BoundaryScore(issue="The start of the end-of-level bonus is unknown"))
+
+    shots = []
+    for number, (launch, (before, after)) in enumerate(zip(launches, pairwise(confirmed), strict=True), start=1):
+        issues = [f"{label}: {reading.issue}" for label, reading in [("Before", before), ("After", after)] if reading.issue]
+        gain = points_added(before.score, after.score) if before.score is not None and after.score is not None else None
+        shots.append(ShotScore(
+            number, launch, before.score, after.score, gain, "; ".join(issues) or None, before.seconds, after.seconds
+        ))
     return shots

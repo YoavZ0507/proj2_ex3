@@ -1,7 +1,8 @@
+from pathlib import Path
 import unittest
 from unittest.mock import Mock, call
 
-from scoring import ShotScore, measure_shot, measure_shots, points_added
+from scoring import ShotScore, measure_shot, measure_shots, measure_verified_shots, points_added
 
 
 class ScoringTests(unittest.TestCase):
@@ -63,3 +64,60 @@ class ScoringTests(unittest.TestCase):
                     measure_shots(launches, end, reader)
         self.assertEqual(measure_shots([], 12, reader), [])
         reader.assert_not_called()
+
+
+class VerifiedScoringTests(unittest.TestCase):
+    def score_with(self, launches, readings, bonus=None):
+        frames = [(Path(f"{time}.png"), time) for time in readings]
+        reader = Mock(side_effect=lambda path, time: readings[time])
+        scores = measure_verified_shots(launches, frames, reader, bonus_start_seconds=bonus)
+        return scores, reader
+
+    def test_uses_the_latest_stable_score_for_both_shots_and_excludes_the_bonus(self):
+        readings = {
+            3.8: 0, 3.9: 0, 4.0: 0,
+            11.7: 12500, 11.8: 13140, 11.9: 13140, 11.95: None, 12.0: 13140,
+            16.8: 15700, 16.9: 15970, 16.95: 15970, 17.0: 25970, 17.1: 35970,
+        }
+        scores, reader = self.score_with([4, 12], readings, 17)
+
+        self.assertEqual(scores, [
+            ShotScore(1, 4, 0, 13140, 13140, score_before_seconds=3.9, score_after_seconds=11.9),
+            ShotScore(2, 12, 13140, 15970, 2830, score_before_seconds=11.9, score_after_seconds=16.95),
+        ])
+        self.assertEqual([entry.args[1] for entry in reader.call_args_list], [
+            3.9, 3.8, 11.95, 11.9, 11.8, 16.95, 16.9,
+        ])
+
+    def test_marks_shots_next_to_an_unstable_boundary_and_continues_after_it(self):
+        readings = {
+            3.8: 0, 3.9: 0,
+            11.8: 13138, 11.9: 13139,
+            16.8: 15970, 16.9: 15970,
+            25.8: 15971, 25.9: 15971,
+        }
+        scores, _ = self.score_with([4, 12, 17], readings, 26)
+
+        self.assertEqual([shot.points_added for shot in scores], [None, None, 1])
+        self.assertIn("After: The latest readable scores disagree", scores[0].issue)
+        self.assertIn("Before: The latest readable scores disagree", scores[1].issue)
+        self.assertIsNone(scores[2].issue)
+
+    def test_marks_even_a_confirmed_one_point_decrease_as_uncertain(self):
+        readings = {3.8: 15971, 3.9: 15971, 11.8: 15970, 11.9: 15970}
+        scores, _ = self.score_with([4], readings, 12)
+
+        self.assertEqual(scores[0].launch_time_seconds, 4)
+        self.assertEqual(scores[0].score_before, 15971)
+        self.assertIsNone(scores[0].points_added)
+        self.assertIn("The score decreased from 15971 to 15970", scores[0].issue)
+
+    def test_reads_at_most_five_recent_samples_and_requires_a_known_final_boundary(self):
+        readings = {3.1: 0, 3.64: 0, 3.7: None, 3.75: None, 3.8: None, 3.85: None, 3.9: 0, 5.0: 10000}
+        scores, reader = self.score_with([4], readings)
+
+        self.assertEqual([entry.args[1] for entry in reader.call_args_list], [3.9, 3.85, 3.8, 3.75, 3.7])
+        self.assertIsNone(scores[0].score_before)
+        self.assertIsNone(scores[0].score_after)
+        self.assertIn("Fewer than two readable scores", scores[0].issue)
+        self.assertIn("The start of the end-of-level bonus is unknown", scores[0].issue)

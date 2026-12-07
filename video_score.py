@@ -1,9 +1,12 @@
 """Read an on-screen score from a single frame of a video."""
 
+from collections.abc import Iterable
 import math
 from pathlib import Path
 import re
 import subprocess
+
+from scoring import ShotScore, measure_verified_shots
 
 
 def extract_frame(video: Path, seconds: float) -> bytes:
@@ -79,3 +82,26 @@ def read_score(
         debug_dir.mkdir(parents=True, exist_ok=True)
         (debug_dir / f"score_{seconds}.png").write_bytes(image)
     return recognize_score(image, seconds)
+
+
+def score_sampled_shots(
+    launch_times: Iterable[float],
+    frames: Iterable[tuple[Path, float]],
+    crop: list[float],
+    *,
+    bonus_start_seconds: float | None = None,
+) -> list[ShotScore]:
+    """Run score verification on extracted PNGs and their video timestamps."""
+    left, top, right, bottom = crop
+    if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+        raise ValueError("Crop edges must be between 0 and 1 and form a non-empty box.")
+
+    def read_frame_score(path: Path, seconds: float) -> int | None:
+        try:
+            return recognize_score(prepare_score_image(path.read_bytes(), crop), seconds)
+        except (FileNotFoundError, ValueError):
+            return None
+
+    return measure_verified_shots(
+        launch_times, frames, read_frame_score, bonus_start_seconds=bonus_start_seconds
+    )
