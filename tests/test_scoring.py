@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, call
 
-from scoring import measure_shot, points_added
+from scoring import ShotScore, measure_shot, measure_shots, points_added
 
 
 class ScoringTests(unittest.TestCase):
@@ -33,4 +33,33 @@ class ScoringTests(unittest.TestCase):
             with self.subTest(before=before, after=after):
                 with self.assertRaisesRegex(ValueError, "Sample times"):
                     measure_shot(before, after, reader)
+        reader.assert_not_called()
+
+    def test_measure_shots_reuses_one_boundary_reading_and_keeps_small_gains(self):
+        reader = Mock(side_effect=[15970, 15971, 15973, 15973])
+
+        self.assertEqual(measure_shots(iter([17.8, 25.67, 34.0]), 42.0, reader), [
+            ShotScore(1, 17.8, 15970, 15971, 1),
+            ShotScore(2, 25.67, 15971, 15973, 2),
+            ShotScore(3, 34.0, 15973, 15973, 0),
+        ])
+        self.assertEqual(reader.call_args_list, [call(17.8), call(25.67), call(34.0), call(42.0)])
+
+    def test_measure_shots_rejects_even_a_one_point_decrease(self):
+        reader = Mock(side_effect=[15970, 15971, 15970])
+
+        with self.assertRaisesRegex(ValueError, r"Shot 2 \(15971 -> 15970\): The score decreased"):
+            measure_shots([17.8, 25.67, 34.0], 42.0, reader)
+        self.assertEqual(reader.call_args_list, [call(17.8), call(25.67), call(34.0)])
+
+    def test_measure_shots_validates_boundaries_before_reading(self):
+        reader = Mock()
+        for launches, end in [
+            ([12, 4], 17), ([4, 4], 17), ([4, 12], 12), ([-1], 12),
+            ([float("nan")], 12), ([4], float("inf")),
+        ]:
+            with self.subTest(launches=launches, end=end):
+                with self.assertRaisesRegex(ValueError, "Shot boundaries"):
+                    measure_shots(launches, end, reader)
+        self.assertEqual(measure_shots([], 12, reader), [])
         reader.assert_not_called()
