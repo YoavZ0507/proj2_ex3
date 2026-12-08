@@ -24,7 +24,7 @@ The `write_report()` function in [reporting.py](reporting.py) takes ranked resul
 
 ## Open the video selection screen
 
-From the project directory, run `python3 -B serve_ui.py` and open `http://127.0.0.1:8000`. Select a recording from the local catalog or choose a file by dragging it in or using the file picker. The catalog uses the filenames in `data/recordings.json`. Use `--video-dir` if the recordings live in another folder.
+From the project directory, run `python3 -B serve_ui.py` and open `http://127.0.0.1:8000`. Drag an available recording from the local catalog onto the drop zone or click it to select it. You can also drop a video file from your computer or use the file picker. The catalog uses the filenames in `data/recordings.json`. Use `--video-dir` if the recordings live in another folder.
 
 The analysis button starts the real analyzer and shows its current stage. Results link to the existing HTML report and CSV under the selected output directory (`output/runs` by default). Uploaded recordings get the default scoreboard crop. Supply a catalog entry with recording-specific settings when an upload needs a different crop or a known bonus cutoff. By default the server prepares and reuses calibration frames from the development recording. Use `--reference-frames` to point at an existing reference directory.
 

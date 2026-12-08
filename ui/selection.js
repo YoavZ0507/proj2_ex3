@@ -63,15 +63,60 @@ function selectFile(files) {
   updateSelection(null, file.name);
 }
 
-recordings.forEach(recording => recording.addEventListener('click', () => {
+function selectRecording(recording) {
   input.value = '';
   updateSelection(recording);
-}));
+}
+
+for (const recording of recordings.filter(button => !button.disabled)) {
+  recording.classList.add('can-drag');
+  recording.setAttribute('aria-describedby', 'library-help');
+  const handle = document.createElement('span');
+  handle.className = 'recording-grip';
+  handle.setAttribute('aria-hidden', 'true');
+  handle.textContent = '⠿';
+  recording.append(handle);
+  let drag;
+  let suppressClick = false;
+
+  recording.addEventListener('click', event => {
+    if (!suppressClick || event.detail === 0) selectRecording(recording);
+  });
+  recording.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClick = false;
+    if (event.pointerType === 'touch' && !handle.contains(event.target)) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+    recording.setPointerCapture(event.pointerId);
+  });
+  const isOverDropZone = event => dropZone.contains(document.elementFromPoint(event.clientX, event.clientY));
+  recording.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >= 8) drag.moved = true;
+    if (!drag.moved) return;
+    recording.classList.add('dragging-source');
+    dropZone.classList.add('drop-ready');
+    dropZone.classList.toggle('dragging', isOverDropZone(event));
+  });
+  function finishDrag(event) {
+    if (drag?.id !== event.pointerId) return;
+    suppressClick = drag.moved;
+    if (drag.moved && event.type === 'pointerup' && isOverDropZone(event)) selectRecording(recording);
+    drag = undefined;
+    recording.classList.remove('dragging-source');
+    dropZone.classList.remove('drop-ready', 'dragging');
+  }
+  recording.addEventListener('pointerup', finishDrag);
+  recording.addEventListener('pointercancel', finishDrag);
+  recording.addEventListener('lostpointercapture', finishDrag);
+}
 
 input.addEventListener('change', () => selectFile(input.files));
 
 dropZone.addEventListener('dragover', event => {
+  if (!event.dataTransfer.types.includes('Files')) return;
   event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
   dropZone.classList.add('dragging');
 });
 dropZone.addEventListener('dragleave', event => {
