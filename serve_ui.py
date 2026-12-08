@@ -20,10 +20,16 @@ ASSETS = {
     "/selection.css": ("selection.css", "text/css"),
     "/selection.js": ("selection.js", "text/javascript"),
     "/demo-analysis.mjs": ("demo-analysis.mjs", "text/javascript"),
+    "/shot-playback.mjs": ("shot-playback.mjs", "text/javascript"),
 }
 RUN_STATUS = re.compile(r"/api/runs/([0-9a-f]{32})")
-RUN_OUTPUT = re.compile(r"/runs/([0-9a-f]{32})/(video\.(?:mp4|mov|webm)|report/(?:report\.html|shots\.csv|pull-\d+\.png))")
-REPORT_TYPES = {".html": "text/html; charset=utf-8", ".csv": "text/csv; charset=utf-8", ".png": "image/png"}
+RUN_OUTPUT = re.compile(
+    r"/runs/([0-9a-f]{32})/(video\.(?:mp4|mov|webm)|report/(?:report\.html|shots\.csv|results\.json|pull-\d+\.png))"
+)
+REPORT_TYPES = {
+    ".html": "text/html; charset=utf-8", ".csv": "text/csv; charset=utf-8", ".png": "image/png",
+    ".json": "application/json",
+}
 UPLOAD_LIMIT = 512 * 1024 * 1024
 
 

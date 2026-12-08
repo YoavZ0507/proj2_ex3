@@ -3,6 +3,8 @@
 from collections.abc import Iterable, Mapping
 import csv
 from html import escape
+from itertools import pairwise
+import json
 import math
 import os
 from pathlib import Path
@@ -95,12 +97,19 @@ def _report_row(result: RankedShot) -> dict[str, int | str | None]:
     }
 
 
-def _pull_metrics(sample: PullSample | None, reference: float | None) -> str:
-    if sample is None:
-        return '<span class="pull-note">Pull measurements unavailable</span>'
-
+def _measure_pull(sample: PullSample, reference: float | None) -> tuple[int | None, float, int | None]:
     angle = sample.angle_from_left_degrees
     degrees = round(angle) if angle is not None else None
+    distance = sample.distance_fork_widths
+    power = round(100 * min(distance / reference, 1)) if reference is not None else None
+    return degrees, distance, power
+
+
+def _pull_metrics(measurement: tuple[int | None, float, int | None] | None) -> str:
+    if measurement is None:
+        return '<span class="pull-note">Pull measurements unavailable</span>'
+
+    degrees, distance, percent = measurement
     if degrees is None:
         angle_label = "Unavailable"
     elif degrees == 0:
@@ -109,11 +118,9 @@ def _pull_metrics(sample: PullSample | None, reference: float | None) -> str:
         direction = "below" if degrees > 0 else "above"
         angle_label = f"{abs(degrees)}° {direction} horizontal"
 
-    distance = sample.distance_fork_widths
-    if reference is None:
+    if percent is None:
         power = '<span class="pull-note">Power reference unavailable</span>'
     else:
-        percent = round(100 * min(distance / reference, 1))
         power = (f'<span>Pull power {percent}%</span>'
                  f'<meter min="0" max="100" value="{percent}" aria-label="Relative pull power">{percent}%</meter>')
     return (f'<div class="pull-metrics"><div>Pull angle {angle_label}</div>{power}'
@@ -190,18 +197,34 @@ def _write_pull_preview(result: RankedShot, frames: Mapping[float, Path], staged
     return name
 
 
+def _playback_end(result: RankedShot, next_shot: RankedShot | None) -> float | None:
+    shot = result.shot
+    next_start = None
+    if next_shot is not None:
+        if next_shot.launch is not None:
+            next_start = next_shot.launch.pull_start_seconds
+        if next_start is None or next_start <= shot.launch_time_seconds:
+            next_start = next_shot.shot.launch_time_seconds
+    candidates = [time for time in (shot.score_after_seconds, next_start)
+                  if time is not None and time > shot.launch_time_seconds]
+    return min(candidates) if candidates else None
+
+
 def write_report(
     ranked_shots: Iterable[RankedShot], video_path: Path, output_dir: Path, *,
     pull_frames: Mapping[float, Path] | None = None,
     pull_reference_fork_widths: float | None = None,
 ) -> tuple[Path, Path]:
-    """Write report.html, shots.csv, and available pull previews into a new directory."""
+    """Write the HTML, CSV, structured results, and available pull previews together."""
     if not video_path.is_file():
         raise FileNotFoundError(f"Video file does not exist: {video_path}")
     if output_dir.exists():
         raise FileExistsError(f"Report directory already exists: {output_dir}")
 
     frames = pull_frames if pull_frames is not None else {}
+    ranked_shots = list(ranked_shots)
+    chronological = sorted(ranked_shots, key=lambda result: result.shot.launch_time_seconds)
+    next_shots = {result.shot.shot_number: following for result, following in pairwise(chronological)}
     video_src = quote(Path(os.path.relpath(video_path, output_dir)).as_posix(), safe="/")
     scale_note = ""
     if pull_reference_fork_widths is not None:
@@ -213,6 +236,7 @@ def write_report(
         staged = Path(work_dir) / "report"
         staged.mkdir()
         html_rows = []
+        results = []
         with (staged / "shots.csv").open("w", newline="", encoding="utf-8") as csv_file:
             writer = csv.DictWriter(csv_file, fieldnames=CSV_COLUMNS)
             writer.writeheader()
@@ -221,10 +245,23 @@ def write_report(
                 writer.writerow(row)
                 pull_start = result.launch.pull_start_seconds if result.launch is not None else None
                 sample = result.launch.last_stretched_sample if result.launch is not None else None
+                measurement = _measure_pull(sample, pull_reference_fork_widths) if sample is not None else None
                 preview = _write_pull_preview(result, frames, staged)
-                html_rows.append(_html_row(row, pull_start, preview, _pull_metrics(sample, pull_reference_fork_widths)))
+                html_rows.append(_html_row(row, pull_start, preview, _pull_metrics(measurement)))
+                angle, distance, power = measurement or (None, None, None)
+                results.append({
+                    **row,
+                    "launch_time_seconds": result.shot.launch_time_seconds,
+                    "pull_start_seconds": pull_start,
+                    "playback_end_seconds": _playback_end(result, next_shots.get(result.shot.shot_number)),
+                    "angle_degrees": angle,
+                    "distance_fork_widths": distance,
+                    "power_percent": power,
+                    "preview": preview,
+                })
         shot_rows = "".join(html_rows) or '<tr><td colspan="7">No launches detected.</td></tr>'
         html = REPORT_HTML.substitute(video_src=escape(video_src, quote=True), shot_rows=shot_rows, pull_scale_note=scale_note)
         (staged / "report.html").write_text(html, encoding="utf-8")
+        (staged / "results.json").write_text(json.dumps({"video": video_src, "shots": results}), encoding="utf-8")
         staged.rename(output_dir)
     return output_dir / "report.html", output_dir / "shots.csv"

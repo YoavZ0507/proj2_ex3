@@ -1,4 +1,5 @@
 import csv
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -80,6 +81,12 @@ class ReportTests(unittest.TestCase):
         self.assertEqual({path.name for path in self.output.glob("pull-*.png")}, {"pull-1.png"})
         self.assertEqual((self.output / "pull-1.png").read_bytes(), b"marked pull")
         self.assertEqual(render.call_args_list, [call(latest, pixels), call(unreadable, pixels)])
+        structured = json.loads((self.output / "results.json").read_text(encoding="utf-8"))
+        self.assertEqual(structured["video"], "../../Angry%20Birds%20%231.mp4")
+        first, second, third = structured["shots"]
+        self.assertEqual((first["preview"], first["angle_degrees"], first["power_percent"]), ("pull-1.png", 14, 52))
+        self.assertEqual((second["preview"], second["angle_degrees"], second["power_percent"]), (None, -45, 100))
+        self.assertIsNone(third["pull_start_seconds"])
 
     def test_report_still_shows_angle_and_distance_without_a_power_reference(self):
         shot = ShotScore(1, 4.0, 0, 100, 100)
@@ -125,11 +132,27 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Unreadable &lt;score&gt;, unstable", html)
         self.assertNotIn("Unreadable <score>", html)
 
+    def test_playback_boundaries_follow_the_video_order_and_preserve_unknown_scores(self):
+        shots = rank_shots([
+            ShotScore(1, 4, 0, 100, 100, score_after_seconds=7.9),
+            ShotScore(2, 8, 100, 300, 200, score_after_seconds=10.8),
+            ShotScore(3, 12, 300, None, None),
+        ], launches=[LaunchEvent(8, 7)])
+        write_report(shots, self.video, self.output)
+
+        result = json.loads((self.output / "results.json").read_text(encoding="utf-8"))
+        self.assertEqual([(row["shot_number"], row["playback_end_seconds"]) for row in result["shots"]], [
+            (2, 10.8), (1, 7), (3, None),
+        ])
+        self.assertIsNone(result["shots"][2]["points_added"])
+        self.assertIsNone(result["shots"][2]["preview"])
+
     def test_empty_report_and_existing_output(self):
         html_path, csv_path = write_report([], self.video, self.output)
         self.assertIn("No launches detected.", html_path.read_text(encoding="utf-8"))
         with csv_path.open(newline="", encoding="utf-8") as csv_file:
             self.assertEqual(list(csv.DictReader(csv_file)), [])
+        self.assertEqual(json.loads((self.output / "results.json").read_text())["shots"], [])
 
         saved_html = html_path.read_bytes()
         with self.assertRaises(FileExistsError):

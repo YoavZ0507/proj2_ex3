@@ -26,7 +26,9 @@ The `write_report()` function in [reporting.py](reporting.py) takes ranked resul
 
 From the project directory, run `python3 -B serve_ui.py` and open `http://127.0.0.1:8000`. Drag an available recording from the local catalog onto the drop zone or click it to select it. You can also drop a video file from your computer or use the file picker. The catalog uses the filenames in `data/recordings.json`. Use `--video-dir` if the recordings live in another folder.
 
-The analysis button starts the real analyzer and shows its current stage. Results link to the existing HTML report and CSV under the selected output directory (`output/runs` by default). Uploaded recordings get the default scoreboard crop. Supply a catalog entry with recording-specific settings when an upload needs a different crop or a known bonus cutoff. By default the server prepares and reuses calibration frames from the development recording. Use `--reference-frames` to point at an existing reference directory.
+The analysis button starts the real analyzer and shows its current stage. Select a ranked shot to see its pull angle, power, and annotated frame. The playback button starts at the pull or launch and pauses at the last confirmed score reading or the next shot boundary when one is available. The standalone HTML report, CSV, and the JSON used by the interface are saved under the selected output directory (`output/runs` by default).
+
+Uploaded recordings get the default scoreboard crop. Supply a catalog entry with recording-specific settings when an upload needs a different crop or a known bonus cutoff. By default the server prepares and reuses calibration frames from the development recording. Use `--reference-frames` to point at an existing reference directory.
 
 Run the real analyzer in its Docker environment if FFmpeg, OpenCV, and Tesseract are unavailable locally:
 
@@ -39,7 +41,7 @@ docker run --rm -p 127.0.0.1:8000:8000 -v "$(pwd):/workspace" \
 
 Add `?demo=1` to the local URL to use the example results and `?demo=error` to simulate a failure on the first attempt and test the retry flow.
 
-Run `node --test tests/test_demo_analysis.mjs` to check the demonstration logic with mocked timing.
+Run `node --test tests/*.mjs` to check the demonstration logic and shot playback with mocks.
 
 ## Run the full report command
 

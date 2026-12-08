@@ -101,7 +101,7 @@ class AnalysisRuns:
                 bonus_start_seconds=bonus_start, on_stage=lambda stage: self._update(run_id, stage=stage),
             )
             self._update(run_id, status="complete", stage=3, report=f"/runs/{run_id}/report/report.html",
-                         csv=f"/runs/{run_id}/report/shots.csv")
+                         csv=f"/runs/{run_id}/report/shots.csv", results=f"/runs/{run_id}/report/results.json")
         except Exception as error:
             self._update(run_id, status="failed", error=str(error) or type(error).__name__)
 

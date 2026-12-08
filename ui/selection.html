@@ -90,12 +90,12 @@
         <a id="open-report" class="primary" target="_blank" rel="noopener">פתח את הדוח</a>
         <a id="download-report" class="secondary" download="shots.csv">הורד CSV</a>
       </div>
-      <div id="demo-results" hidden>
       <div class="result-summary" aria-label="סיכום התוצאות">
         <span><strong id="shot-count"></strong> זריקות</span>
-        <span><strong id="total-points"></strong> נקודות לפני הבונוס</span>
+        <span><strong id="total-points"></strong> נקודות מאומתות לפני הבונוס</span>
       </div>
-      <div class="selection-grid results-grid">
+      <p id="no-shots" class="muted" hidden>לא זוהו זריקות בסרטון.</p>
+      <div class="selection-grid results-grid" id="shot-results">
         <section class="panel" aria-labelledby="ranking-heading">
           <h2 id="ranking-heading">דירוג לפי ניקוד</h2>
           <ol class="shot-list" id="shot-list"></ol>
@@ -105,16 +105,28 @@
             </button></li>
           </template>
         </section>
-        <section class="panel shot-detail" aria-labelledby="shot-heading" aria-live="polite">
-          <h2 id="shot-heading"></h2>
-          <dl>
-            <div><dt>תחילת משיכה</dt><dd><bdi id="shot-start"></bdi></dd></div>
-            <div><dt>זווית משיכה</dt><dd id="shot-angle"></dd></div>
-            <div><dt>עוצמת משיכה</dt><dd><bdi id="shot-power"></bdi></dd></div>
-          </dl>
-          <meter id="shot-meter" min="0" max="100" value="0" aria-label="עוצמת משיכה יחסית"></meter>
+        <section class="panel shot-detail" aria-labelledby="shot-heading">
+          <div class="shot-heading"><h2 id="shot-heading"></h2><strong id="shot-points"></strong></div>
+          <video id="shot-video" controls playsinline preload="metadata" aria-label="הקלטת המשחק" hidden></video>
+          <div id="watch-actions" class="actions" hidden>
+            <button class="primary" type="button" id="watch-shot">צפה בזריקה</button>
+          </div>
+          <p id="playback-error" class="selection-error" role="alert" hidden>לא ניתן לנגן את הסרטון.</p>
+          <div class="shot-measurements">
+            <img id="shot-preview" alt="הציפור לפני השחרור, עם חץ המסמן את כיוון המשיכה" hidden>
+            <div>
+              <dl>
+                <div><dt>תחילת משיכה</dt><dd><bdi id="shot-start"></bdi></dd></div>
+                <div><dt>שחרור</dt><dd><bdi id="shot-launch"></bdi></dd></div>
+                <div><dt>זווית משיכה</dt><dd id="shot-angle"></dd></div>
+                <div><dt>עוצמת משיכה</dt><dd><bdi id="shot-power"></bdi></dd></div>
+              </dl>
+              <meter id="shot-meter" min="0" max="100" value="0" aria-label="עוצמת משיכה יחסית"></meter>
+            </div>
+          </div>
+          <p id="preview-missing" class="muted" hidden>תמונת משיכה אינה זמינה.</p>
+          <p id="shot-score-warning" class="muted" hidden>ניקוד הזריקה אינו ודאי.</p>
         </section>
-      </div>
       </div>
     </section>
   </main>

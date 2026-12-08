@@ -14,8 +14,8 @@ test('reports progress and returns the ranked development example for a catalog 
     { stage: 2, percent: 78 }, { stage: 3, percent: 100 },
   ]);
   assert.equal(wait.mock.callCount(), 3);
-  assert.deepEqual(shots.map(({ rank, shot }) => [rank, shot]), [[1, 1], [2, 3], [3, 5], [4, 6], [5, 4], [6, 2]]);
-  assert.equal(shots.reduce((sum, shot) => sum + shot.points, 0), 59340);
+  assert.deepEqual(shots.map(({ rank, shot_number }) => [rank, shot_number]), [[1, 1], [2, 3], [3, 5], [4, 6], [5, 4], [6, 2]]);
+  assert.equal(shots.reduce((sum, shot) => sum + shot.points_added, 0), 59340);
 });
 
 test('rejects missing input and can retry the same browser file after a simulated failure', async t => {

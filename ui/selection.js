@@ -1,4 +1,5 @@
 import { createDemoAnalyzer } from './demo-analysis.mjs';
+import { createShotPlayback } from './shot-playback.mjs';
 
 const form = document.getElementById('selection-form');
 const dropZone = document.getElementById('drop-zone');
@@ -15,13 +16,18 @@ const retryActions = document.getElementById('retry-actions');
 const analysisError = document.getElementById('analysis-error');
 const shotList = document.getElementById('shot-list');
 const shotTemplate = document.getElementById('shot-row');
+const video = document.getElementById('shot-video');
+const playback = createShotPlayback(video);
+const playbackError = document.getElementById('playback-error');
 const displayPoints = new Intl.NumberFormat('he-IL');
 const demoMode = new URLSearchParams(window.location.search).get('demo');
 const demoAnalyzer = createDemoAnalyzer({ failFirstRun: demoMode === 'error' });
 let pendingSelection;
 let running = false;
+let selectedShot;
 
 function showScreen(name) {
+  if (name !== 'results') playback.reset();
   for (const screen of ['selection', 'work', 'results']) {
     document.getElementById(`${screen}-screen`).hidden = screen !== name;
     const step = document.querySelector(`[data-step="${screen}"]`);
@@ -164,32 +170,82 @@ async function analyzeVideo(selection) {
   }
 }
 
-function renderResults(shots) {
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds)) return '—';
+  const centiseconds = Math.round(seconds * 100);
+  const pad = number => String(number).padStart(2, '0');
+  return [pad(Math.floor(centiseconds / 6000)), pad(Math.floor(centiseconds / 100) % 60)].join(':') +
+    '.' + pad(centiseconds % 100);
+}
+
+function formatShotPoints(points) {
+  return points === null ? 'לא ודאי' : `+${displayPoints.format(points)}`;
+}
+
+function renderResults({ shots, video: videoPath }, resultsUrl) {
+  selectedShot = undefined;
   document.getElementById('shot-count').textContent = shots.length;
-  document.getElementById('total-points').textContent = displayPoints.format(shots.reduce((sum, shot) => sum + shot.points, 0));
+  const total = shots.reduce((sum, shot) => sum + (shot.points_added ?? 0), 0);
+  document.getElementById('total-points').textContent = displayPoints.format(total);
+  document.getElementById('no-shots').hidden = shots.length > 0;
+  document.getElementById('shot-results').hidden = shots.length === 0;
+  const canPlay = Boolean(videoPath && resultsUrl && shots.length);
+  video.hidden = !canPlay;
+  document.getElementById('watch-actions').hidden = !canPlay;
+  if (canPlay) video.src = new URL(videoPath, resultsUrl).href;
+  else if (video.hasAttribute('src')) {
+    video.removeAttribute('src');
+    video.load();
+  }
   shotList.replaceChildren();
 
   function selectShot(shot, button) {
+    playback.reset();
+    playbackError.hidden = true;
+    selectedShot = shot;
     for (const row of shotList.querySelectorAll('button')) row.setAttribute('aria-pressed', String(row === button));
-    document.getElementById('shot-heading').textContent = `זריקה ${shot.shot}`;
-    document.getElementById('shot-start').textContent = shot.pullStart;
-    const direction = shot.angle > 0 ? ' מטה' : shot.angle < 0 ? ' מעלה' : '';
-    document.getElementById('shot-angle').textContent = `${Math.abs(shot.angle)}°${direction}`;
-    document.getElementById('shot-power').textContent = `${shot.power}%`;
-    document.getElementById('shot-meter').value = shot.power;
+    document.getElementById('shot-heading').textContent = `זריקה ${shot.shot_number}`;
+    document.getElementById('shot-points').textContent = formatShotPoints(shot.points_added);
+    document.getElementById('shot-start').textContent = formatTime(shot.pull_start_seconds);
+    document.getElementById('shot-launch').textContent = formatTime(shot.launch_time_seconds);
+    const angle = shot.angle_degrees;
+    const direction = angle > 0 ? ' מטה' : angle < 0 ? ' מעלה' : '';
+    document.getElementById('shot-angle').textContent = angle === null ? '—' : `${Math.abs(angle)}°${direction}`;
+    const power = shot.power_percent;
+    document.getElementById('shot-power').textContent = power === null ? '—' : `${power}%`;
+    const meter = document.getElementById('shot-meter');
+    meter.hidden = power === null;
+    meter.value = power ?? 0;
+    const preview = document.getElementById('shot-preview');
+    preview.hidden = !shot.preview;
+    if (shot.preview) preview.src = new URL(shot.preview, resultsUrl).href;
+    else preview.removeAttribute('src');
+    document.getElementById('preview-missing').hidden = Boolean(shot.preview) || !canPlay;
+    document.getElementById('shot-score-warning').hidden = shot.points_added !== null;
   }
 
   shots.forEach(shot => {
     const row = shotTemplate.content.cloneNode(true);
     const button = row.querySelector('button');
-    button.querySelector('[data-rank]').textContent = shot.rank;
-    button.querySelector('[data-shot]').textContent = `זריקה ${shot.shot}`;
-    button.querySelector('[data-points]').textContent = `+${displayPoints.format(shot.points)}`;
+    button.querySelector('[data-rank]').textContent = shot.rank ?? '—';
+    button.querySelector('[data-shot]').textContent = `זריקה ${shot.shot_number}`;
+    button.querySelector('[data-points]').textContent = formatShotPoints(shot.points_added);
     button.addEventListener('click', () => selectShot(shot, button));
     shotList.append(row);
   });
-  selectShot(shots[0], shotList.querySelector('button'));
+  if (shots.length) selectShot(shots[0], shotList.querySelector('button'));
 }
+
+document.getElementById('watch-shot').addEventListener('click', async () => {
+  const shot = selectedShot;
+  if (!shot) return;
+  playbackError.hidden = true;
+  try {
+    await playback.play(shot.pull_start_seconds ?? shot.launch_time_seconds, shot.playback_end_seconds);
+  } catch (error) {
+    if (selectedShot === shot && error.name !== 'AbortError') playbackError.hidden = false;
+  }
+});
 
 async function runAnalysis(selection) {
   if (running) return;
@@ -203,13 +259,14 @@ async function runAnalysis(selection) {
 
   try {
     document.getElementById('report-links').hidden = Boolean(demoMode);
-    document.getElementById('demo-results').hidden = !demoMode;
     if (demoMode) {
-      renderResults(await demoAnalyzer(selection, updateProgress));
+      renderResults({ shots: await demoAnalyzer(selection, updateProgress) });
       document.getElementById('results-heading').textContent = 'תוצאות ההדגמה';
       document.getElementById('results-source').textContent = 'נתוני דוגמה מסרטון הפיתוח';
     } else {
       const job = await analyzeVideo(selection);
+      const resultsUrl = new URL(job.results, window.location.href);
+      renderResults(await fetchJson(resultsUrl), resultsUrl);
       document.getElementById('open-report').href = job.report;
       document.getElementById('download-report').href = job.csv;
       document.getElementById('results-heading').textContent = 'תוצאות הניתוח';
