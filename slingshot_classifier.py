@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import math
 from typing import TYPE_CHECKING
 
-from launch_detection import SlingshotState
+from launch_detection import PullPixels, SlingshotState
 
 if TYPE_CHECKING:
     import numpy as np
@@ -19,6 +19,7 @@ class BirdPosition:
     kind: str
     x: float
     y: float
+    pixels: PullPixels | None = None
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,13 @@ class BirdMatch:
     position: BirdPosition
     state: SlingshotState
     confidence: float
+
+
+@dataclass(frozen=True)
+class SlingshotReading:
+    state: SlingshotState
+    bird_offset: tuple[float, float] | None = None
+    pixels: PullPixels | None = None
 
 
 class SlingshotClassifier:
@@ -42,6 +50,10 @@ class SlingshotClassifier:
         self._frames_since_held = 0
 
     def observe(self, frame: "NDArray[np.uint8]") -> SlingshotState:
+        return self.observe_pull(frame).state
+
+    def observe_pull(self, frame: "NDArray[np.uint8]") -> SlingshotReading:
+        """Classify one frame and include the offset of the selected stretched bird."""
         self._frames_since_held += 1
         if self._frames_since_held > self._max_gap_frames:
             self._held_bird = None
@@ -58,7 +70,7 @@ class SlingshotClassifier:
             for match in matches
         ):
             self._held_bird = None
-            return SlingshotState.RELEASED
+            return SlingshotReading(SlingshotState.RELEASED)
 
         ready = max((match for match in matches if match.state is SlingshotState.READY),
                     key=lambda match: match.confidence, default=None)
@@ -68,13 +80,14 @@ class SlingshotClassifier:
         if ready is not None and (stretched is None or held is None or ready.confidence > stretched.confidence):
             self._held_bird = ready.position
             self._frames_since_held = 0
-            return SlingshotState.READY
+            return SlingshotReading(SlingshotState.READY)
         if stretched is not None:
             if held is not None:
                 self._held_bird = stretched.position
                 self._frames_since_held = 0
-            return SlingshotState.STRETCHED
-        return SlingshotState.UNKNOWN
+            position = stretched.position
+            return SlingshotReading(SlingshotState.STRETCHED, (position.x, position.y), position.pixels)
+        return SlingshotReading(SlingshotState.UNKNOWN)
 
     @staticmethod
     def _position_matches(bird: BirdPosition) -> list[BirdMatch]:
@@ -126,10 +139,13 @@ class OpenCVBirdLocator:
             if match is not None and match[0] > best_score:
                 best_score, x, y = match
                 template_height, template_width = template.shape[:2]
+                bird_x = left + x + template_width / 2
+                bird_y = top + y + template_height / 2
                 bird = BirdPosition(
                     kind,
-                    (left + x + template_width / 2 - center_x) / fork_width,
-                    (top + y + template_height / 2 - center_y) / fork_width,
+                    (bird_x - center_x) / fork_width,
+                    (bird_y - center_y) / fork_width,
+                    PullPixels((center_x, center_y), (bird_x, bird_y)),
                 )
         return bird
 

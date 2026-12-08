@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
 from launch_calibration import read_calibration
-from launch_detection import SlingshotState, detect_launches
-from slingshot_classifier import OpenCVBirdLocator, SlingshotClassifier
+from launch_detection import LaunchEvent, LaunchObservation, SlingshotState, detect_launch_events
+from slingshot_classifier import OpenCVBirdLocator, SlingshotClassifier, SlingshotReading
 
 if TYPE_CHECKING:
     import numpy as np
@@ -43,14 +43,30 @@ def analyze_frames(
     *,
     unknown_grace_seconds: float = 0,
 ) -> list[float]:
-    def observations() -> Iterator[tuple[float, SlingshotState]]:
+    events = analyze_launch_events(
+        manifest, read_frame, lambda frame: SlingshotReading(classify_frame(frame)),
+        unknown_grace_seconds=unknown_grace_seconds,
+    )
+    return [event.launch_seconds for event in events]
+
+
+def analyze_launch_events(
+    manifest: Path,
+    read_frame: Callable[[Path], Frame | None],
+    classify_frame: Callable[[Frame], SlingshotReading],
+    *,
+    unknown_grace_seconds: float = 0,
+) -> list[LaunchEvent]:
+    """Combine each manifest timestamp with the slingshot reading from that frame."""
+    def observations() -> Iterator[LaunchObservation]:
         for frame_path, timestamp in read_manifest(manifest):
             frame = read_frame(frame_path)
             if frame is None:
                 raise ValueError(f"Could not read PNG frame: {frame_path}")
-            yield timestamp, classify_frame(frame)
+            reading = classify_frame(frame)
+            yield LaunchObservation(timestamp, reading.state, reading.bird_offset, reading.pixels)
 
-    return detect_launches(observations(), unknown_grace_seconds=unknown_grace_seconds)
+    return detect_launch_events(observations(), unknown_grace_seconds=unknown_grace_seconds)
 
 
 def read_image(path: Path) -> "NDArray[np.uint8] | None":

@@ -14,18 +14,40 @@ class SlingshotState(Enum):
 
 
 @dataclass(frozen=True)
+class PullPixels:
+    """Fork anchor and bird center in pixels of the original sampled frame."""
+
+    fork: tuple[float, float]
+    bird: tuple[float, float]
+
+
+@dataclass(frozen=True)
 class LaunchObservation:
     """A timed slingshot state with an optional bird offset in fork widths."""
 
     seconds: float
     state: SlingshotState
     bird_offset: tuple[float, float] | None = None
+    pixels: PullPixels | None = None
 
 
 @dataclass(frozen=True)
 class PullSample:
     seconds: float
     bird_offset: tuple[float, float]
+    pixels: PullPixels | None = None
+
+    @property
+    def distance_fork_widths(self) -> float:
+        return math.hypot(*self.bird_offset)
+
+    @property
+    def angle_degrees(self) -> float | None:
+        """Direction from fork to bird, measured counterclockwise from screen right."""
+        x, y = self.bird_offset
+        if x == 0 and y == 0:
+            return None
+        return math.degrees(math.atan2(-y, x)) % 360
 
 
 @dataclass(frozen=True)
@@ -83,7 +105,7 @@ def detect_launch_events(
             if phase is SlingshotState.READY:
                 pull_start_seconds = seconds
             if observation.bird_offset is not None:
-                last_stretched_sample = PullSample(seconds, observation.bird_offset)
+                last_stretched_sample = PullSample(seconds, observation.bird_offset, observation.pixels)
             phase = SlingshotState.STRETCHED
             last_held_seconds = seconds
             lost_visibility = False

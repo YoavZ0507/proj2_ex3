@@ -1,11 +1,36 @@
 import csv
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import MagicMock, Mock, call, patch, sentinel
 
+from launch_detection import LaunchEvent, PullPixels, PullSample
 from ranking import rank_shots
-from reporting import write_report
+from reporting import render_pull_preview, write_report
 from scoring import ShotScore
+
+
+class PullPreviewTests(unittest.TestCase):
+    def test_draws_the_arrow_between_the_points_after_cropping_the_original_frame(self):
+        frame_path = Path("frame_002.png")
+        frame = MagicMock(shape=(100, 120, 3))
+        frame.__getitem__.return_value.copy.return_value = sentinel.crop
+        cv2 = Mock()
+        cv2.imread.return_value = frame
+        cv2.imencode.return_value = (True, Mock(tobytes=Mock(return_value=b"preview")))
+        pixels = PullPixels((65, 40), (41, 52))
+
+        with patch.dict(sys.modules, {"cv2": cv2}):
+            self.assertEqual(render_pull_preview(frame_path, pixels), b"preview")
+
+        cv2.imread.assert_called_once_with(str(frame_path), cv2.IMREAD_COLOR)
+        frame.__getitem__.assert_called_once_with((slice(24, 69), slice(25, 82)))
+        self.assertEqual(cv2.arrowedLine.call_args_list, [
+            call(sentinel.crop, (40, 16), (16, 28), (18, 18, 18), 5, cv2.LINE_AA, tipLength=0.25),
+            call(sentinel.crop, (40, 16), (16, 28), (0, 233, 255), 2, cv2.LINE_AA, tipLength=0.25),
+        ])
+        cv2.imencode.assert_called_once_with(".png", sentinel.crop)
 
 
 class ReportTests(unittest.TestCase):
@@ -14,6 +39,33 @@ class ReportTests(unittest.TestCase):
         self.video = self.directory / "Angry Birds #1.mp4"
         self.video.touch()
         self.output = self.directory / "output" / "attempt"
+
+    @patch("reporting.render_pull_preview", side_effect=[b"marked pull", None])
+    def test_shows_pull_controls_with_and_without_a_preview_and_falls_back_to_launch(self, render):
+        pixels = PullPixels((40, 30), (20, 35))
+        latest = self.directory / "last_stretch.png"
+        unreadable = self.directory / "unreadable.png"
+        shots = rank_shots([
+            ShotScore(1, 4.0, 0, 300, 300),
+            ShotScore(2, 8.0, 300, 500, 200),
+            ShotScore(3, 12.0, 500, 600, 100),
+        ], launches=[
+            LaunchEvent(4.0, 3.5, PullSample(3.9, (-1, 0.25), pixels)),
+            LaunchEvent(8.0, 7.5, PullSample(7.9, (-1, 0.25), pixels)),
+            LaunchEvent(12.0),
+        ])
+
+        html_path, _ = write_report(shots, self.video, self.output, pull_frames={3.9: latest, 7.9: unreadable})
+
+        html = html_path.read_text(encoding="utf-8")
+        self.assertIn('src="pull-1.png"', html)
+        self.assertIn('data-time="3.500000" data-play aria-label="Watch the pull for shot 1"', html)
+        self.assertIn('data-time="7.500000" data-play aria-label="Watch the pull for shot 2"', html)
+        self.assertIn('data-time="12.000000" data-play aria-label="Watch launch for shot 3"', html)
+        self.assertEqual(html.count("Pull preview unavailable"), 2)
+        self.assertEqual({path.name for path in self.output.glob("pull-*.png")}, {"pull-1.png"})
+        self.assertEqual((self.output / "pull-1.png").read_bytes(), b"marked pull")
+        self.assertEqual(render.call_args_list, [call(latest, pixels), call(unreadable, pixels)])
 
     def test_reports_agree_on_ranking_points_and_uncertain_shots(self):
         shots = rank_shots([

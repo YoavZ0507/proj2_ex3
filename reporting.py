@@ -1,14 +1,16 @@
 """Render an HTML video report and a CSV from the same ranked shots."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 import csv
 from html import escape
+import math
 import os
 from pathlib import Path
 from string import Template
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
+from launch_detection import PullPixels
 from ranking import RankedShot
 
 
@@ -37,6 +39,8 @@ REPORT_HTML = Template("""<!doctype html>
     th { background: #e5e9df; white-space: nowrap; }
     tr:last-child td { border-bottom: 0; }
     .numeric { text-align: right; }
+    .pull-preview { display: block; width: 9rem; height: auto; border-radius: .25rem; }
+    .pull-note { display: block; color: #4b5447; font-size: .85rem; }
     button { font: inherit; color: #21491d; background: transparent; border: 0; padding: .15rem .2rem; text-decoration: underline; cursor: pointer; white-space: nowrap; }
     button:focus-visible, a:focus-visible { outline: 2px solid #21491d; outline-offset: 3px; }
     a { color: #21491d; }
@@ -51,7 +55,8 @@ REPORT_HTML = Template("""<!doctype html>
         <caption>Shot ranking</caption>
         <thead><tr>
           <th scope="col" class="numeric">Rank</th><th scope="col">Shot</th><th scope="col">Launch time</th>
-          <th scope="col" class="numeric">Points added</th><th scope="col" class="numeric">Share</th><th scope="col">Note</th>
+          <th scope="col" class="numeric">Points added</th><th scope="col" class="numeric">Share</th>
+          <th scope="col">Pull</th><th scope="col">Note</th>
         </tr></thead>
         <tbody>$shot_rows</tbody>
       </table>
@@ -63,6 +68,10 @@ REPORT_HTML = Template("""<!doctype html>
     for (const button of document.querySelectorAll('button[data-time]')) {
       button.addEventListener('click', () => {
         recording.currentTime = Number(button.dataset.time);
+        if (button.hasAttribute('data-play')) {
+          recording.scrollIntoView({block: 'nearest'});
+          recording.play().catch(() => {});
+        }
       });
     }
   </script>
@@ -85,7 +94,7 @@ def _report_row(result: RankedShot) -> dict[str, int | str | None]:
     }
 
 
-def _html_row(row: dict[str, int | str | None]) -> str:
+def _html_row(row: dict[str, int | str | None], pull_start: float | None, preview: str | None) -> str:
     timestamp = str(row["launch_time_seconds"])
     minutes, remainder = divmod(round(float(timestamp) * 100), 6000)
     seconds, centiseconds = divmod(remainder, 100)
@@ -94,33 +103,94 @@ def _html_row(row: dict[str, int | str | None]) -> str:
     points = f"{row['points_added']:,}" if row["points_added"] is not None else "—"
     share = f"{row['share_percent']}%" if row["share_percent"] is not None else "—"
     issue = escape(str(row["issue"] or ""))
+    shot_number = row["shot_number"]
+    pull_time = f"{pull_start:.6f}" if pull_start is not None else timestamp
+    action = "Watch the pull" if pull_start is not None else "Watch launch"
+    if preview is None:
+        pull_image = '<span class="pull-note">Pull preview unavailable</span>'
+    else:
+        pull_image = (f'<img class="pull-preview" src="{preview}" loading="lazy" '
+                      f'alt="Shot {shot_number} before release, with an arrow from the fork to the bird">')
     return (
-        f'<tr><td class="numeric">{rank}</td><td>{row["shot_number"]}</td>'
+        f'<tr><td class="numeric">{rank}</td><td>{shot_number}</td>'
         f'<td><button type="button" data-time="{timestamp}" aria-label="Jump to {clock}">{clock}</button></td>'
-        f'<td class="numeric">{points}</td><td class="numeric">{share}</td><td>{issue}</td></tr>\n'
+        f'<td class="numeric">{points}</td><td class="numeric">{share}</td>'
+        f'<td>{pull_image}<button type="button" data-time="{pull_time}" data-play '
+        f'aria-label="{action} for shot {shot_number}">{action}</button></td><td>{issue}</td></tr>\n'
     )
 
 
-def write_report(ranked_shots: Iterable[RankedShot], video_path: Path, output_dir: Path) -> tuple[Path, Path]:
-    """Write report.html and shots.csv into a new directory and return their paths."""
+def render_pull_preview(frame_path: Path, pixels: PullPixels) -> bytes | None:
+    """Crop the original frame around the pull and mark the direction of the drag."""
+    import cv2
+
+    frame = cv2.imread(str(frame_path), cv2.IMREAD_COLOR)
+    if frame is None:
+        return None
+
+    height, width = frame.shape[:2]
+    points = (pixels.fork, pixels.bird)
+    if not all(0 <= x < width and 0 <= y < height for x, y in points):
+        return None
+    fork, bird = [(min(round(x), width - 1), min(round(y), height - 1)) for x, y in points]
+    padding = max(16, round(math.dist(fork, bird) / 2))
+    left = max(0, min(fork[0], bird[0]) - padding)
+    top = max(0, min(fork[1], bird[1]) - padding)
+    right = min(width, max(fork[0], bird[0]) + padding + 1)
+    bottom = min(height, max(fork[1], bird[1]) + padding + 1)
+
+    crop = frame[top:bottom, left:right].copy()
+    start, end = [(x - left, y - top) for x, y in (fork, bird)]
+    cv2.arrowedLine(crop, start, end, (18, 18, 18), 5, cv2.LINE_AA, tipLength=0.25)
+    cv2.arrowedLine(crop, start, end, (0, 233, 255), 2, cv2.LINE_AA, tipLength=0.25)
+    encoded, png = cv2.imencode(".png", crop)
+    return png.tobytes() if encoded else None
+
+
+def _write_pull_preview(result: RankedShot, frames: Mapping[float, Path], staged: Path) -> str | None:
+    sample = result.launch.last_stretched_sample if result.launch is not None else None
+    if sample is None or sample.pixels is None:
+        return None
+    frame = frames.get(sample.seconds)
+    if frame is None:
+        return None
+    png = render_pull_preview(frame, sample.pixels)
+    if png is None:
+        return None
+    name = f"pull-{result.shot.shot_number}.png"
+    (staged / name).write_bytes(png)
+    return name
+
+
+def write_report(
+    ranked_shots: Iterable[RankedShot], video_path: Path, output_dir: Path, *,
+    pull_frames: Mapping[float, Path] | None = None,
+) -> tuple[Path, Path]:
+    """Write report.html, shots.csv, and available pull previews into a new directory."""
     if not video_path.is_file():
         raise FileNotFoundError(f"Video file does not exist: {video_path}")
     if output_dir.exists():
         raise FileExistsError(f"Report directory already exists: {output_dir}")
 
-    rows = [_report_row(result) for result in ranked_shots]
+    frames = pull_frames if pull_frames is not None else {}
     video_src = quote(Path(os.path.relpath(video_path, output_dir)).as_posix(), safe="/")
-    shot_rows = "".join(_html_row(row) for row in rows) or '<tr><td colspan="6">No launches detected.</td></tr>'
-    html = REPORT_HTML.substitute(video_src=escape(video_src, quote=True), shot_rows=shot_rows)
 
     output_dir.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".shot-report-", dir=output_dir.parent) as work_dir:
         staged = Path(work_dir) / "report"
         staged.mkdir()
-        (staged / "report.html").write_text(html, encoding="utf-8")
+        html_rows = []
         with (staged / "shots.csv").open("w", newline="", encoding="utf-8") as csv_file:
             writer = csv.DictWriter(csv_file, fieldnames=CSV_COLUMNS)
             writer.writeheader()
-            writer.writerows(rows)
+            for result in ranked_shots:
+                row = _report_row(result)
+                writer.writerow(row)
+                pull_start = result.launch.pull_start_seconds if result.launch is not None else None
+                preview = _write_pull_preview(result, frames, staged)
+                html_rows.append(_html_row(row, pull_start, preview))
+        shot_rows = "".join(html_rows) or '<tr><td colspan="7">No launches detected.</td></tr>'
+        html = REPORT_HTML.substitute(video_src=escape(video_src, quote=True), shot_rows=shot_rows)
+        (staged / "report.html").write_text(html, encoding="utf-8")
         staged.rename(output_dir)
     return output_dir / "report.html", output_dir / "shots.csv"

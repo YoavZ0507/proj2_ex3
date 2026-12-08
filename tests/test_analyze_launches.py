@@ -6,15 +6,61 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch, sentinel
 
-from analyze_launches import analyze_frames, main
-from launch_detection import SlingshotState
-from slingshot_classifier import BirdPosition
+from analyze_launches import analyze_frames, analyze_launch_events, main
+from launch_detection import LaunchEvent, PullSample, SlingshotState
+from slingshot_classifier import BirdPosition, SlingshotClassifier, SlingshotReading
 
 
 class AnalyzeFramesTests(unittest.TestCase):
     def setUp(self):
         self.directory = Path(self.enterContext(TemporaryDirectory()))
         self.manifest = self.directory / "frames.csv"
+
+    def test_passes_timed_offsets_and_retains_stretched_readings_without_an_offset(self):
+        self.manifest.write_text(
+            "frame,timestamp_seconds\na.png,40.0\nb.png,40.2\nc.png,40.3\nd.png,40.4\n"
+            "e.png,40.5\nf.png,41.0\ng.png,41.2\nh.png,41.3\n", encoding="utf-8",
+        )
+        states = SlingshotState
+        classify = Mock(side_effect=[
+            SlingshotReading(states.READY),
+            SlingshotReading(states.STRETCHED, (-1.5, 0.5)),
+            SlingshotReading(states.STRETCHED, (-1.0, 0.25)),
+            SlingshotReading(states.STRETCHED),
+            SlingshotReading(states.RELEASED),
+            SlingshotReading(states.READY),
+            SlingshotReading(states.STRETCHED),
+            SlingshotReading(states.RELEASED),
+        ])
+
+        self.assertEqual(analyze_launch_events(self.manifest, Mock(return_value=sentinel.frame), classify), [
+            LaunchEvent(40.5, 40.2, PullSample(40.3, (-1.0, 0.25))),
+            LaunchEvent(41.3, 41.2),
+        ])
+
+    def test_real_classifier_and_interpreter_handle_launches_with_and_without_a_pull(self):
+        self.manifest.write_text(
+            "frame,timestamp_seconds\na.png,2.0\nb.png,2.1\nc.png,2.2\nd.png,2.3\n"
+            "e.png,2.4\nf.png,3.0\ng.png,3.1\n", encoding="utf-8",
+        )
+        frames = [sentinel.loaded, sentinel.initial_pull, sentinel.adjusted_pull, sentinel.occluded,
+                  sentinel.release, sentinel.next_loaded, sentinel.next_release]
+        ready = BirdPosition("red", 0, 0)
+        flying = BirdPosition("red", 1.5, -0.5)
+        locate = Mock(side_effect=[
+            ready, BirdPosition("red", -2, 0.4), BirdPosition("red", -1, -1), None, flying, ready, flying,
+        ])
+        classifier = SlingshotClassifier(locate, max_gap_frames=2)
+
+        launches = analyze_launch_events(
+            self.manifest, Mock(side_effect=frames), classifier.observe_pull, unknown_grace_seconds=0.25,
+        )
+
+        self.assertEqual(launches, [LaunchEvent(2.4, 2.1, PullSample(2.2, (-1, -1))), LaunchEvent(3.1)])
+        sample = launches[0].last_stretched_sample
+        self.assertAlmostEqual(sample.distance_fork_widths, 1.414214, places=6)
+        self.assertEqual(sample.angle_degrees, 135)
+        self.assertEqual(locate.call_args_list, [call(frame) for frame in frames])
 
     def test_passes_the_manifest_times_and_mocked_states_to_the_real_interpreter(self):
         self.manifest.write_text(

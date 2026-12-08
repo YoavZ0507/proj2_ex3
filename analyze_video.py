@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from analyze_launches import analyze_frames, read_image, read_manifest
+from analyze_launches import analyze_launch_events, read_image, read_manifest
 from extract_clip_frames import extract_clip_frames
 from launch_calibration import read_calibration
 from ranking import rank_shots
@@ -73,11 +73,16 @@ def analyze_video(
         )
         classifier = SlingshotClassifier(calibration.locate_bird, calibration.max_gap_frames)
         grace = (calibration.max_gap_frames + 0.5) / calibration.fps
-        launch_times = analyze_frames(manifest, read_image, classifier.observe, unknown_grace_seconds=grace)
+        launches = analyze_launch_events(manifest, read_image, classifier.observe_pull, unknown_grace_seconds=grace)
+        frames = list(read_manifest(manifest))
         shots = score_sampled_shots(
-            launch_times, read_manifest(manifest), score_crop, bonus_start_seconds=bonus_start_seconds
+            [event.launch_seconds for event in launches], frames, score_crop,
+            bonus_start_seconds=bonus_start_seconds,
         )
-        return write_report(rank_shots(shots), video, output_dir)
+        return write_report(
+            rank_shots(shots, launches=launches), video, output_dir,
+            pull_frames={seconds: path for path, seconds in frames},
+        )
 
 
 def main(argv: list[str] | None = None) -> None:

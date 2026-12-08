@@ -12,6 +12,11 @@ from launch_detection import (
 
 
 class LaunchEventTests(unittest.TestCase):
+    def test_pull_angle_uses_screen_axes_and_has_no_direction_at_the_origin(self):
+        for offset, expected in [((1, 0), 0), ((0, -1), 90), ((-1, 0), 180), ((0, 1), 270), ((0, 0), None)]:
+            with self.subTest(offset=offset):
+                self.assertEqual(PullSample(0, offset).angle_degrees, expected)
+
     def test_keeps_the_first_stretch_and_the_last_known_position(self):
         states = SlingshotState
         read_observations = Mock(return_value=iter([

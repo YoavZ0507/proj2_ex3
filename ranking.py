@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from launch_detection import LaunchEvent
 from scoring import ShotScore
 
 
@@ -11,10 +12,12 @@ class RankedShot:
     shot: ShotScore
     rank: int | None
     share: float | None
+    launch: LaunchEvent | None = None
 
 
-def rank_shots(shots: Iterable[ShotScore]) -> list[RankedShot]:
+def rank_shots(shots: Iterable[ShotScore], *, launches: Iterable[LaunchEvent] = ()) -> list[RankedShot]:
     """Return scored shots first, with shares expressed as fractions of the scored total."""
+    launches_by_time = {event.launch_seconds: event for event in launches}
     scored: list[tuple[int, ShotScore]] = []
     uncertain: list[ShotScore] = []
     for shot in shots:
@@ -33,8 +36,12 @@ def rank_shots(shots: Iterable[ShotScore]) -> list[RankedShot]:
     for position, (points, shot) in enumerate(scored, start=1):
         if points != previous_points:
             rank = position
-        ranked.append(RankedShot(shot, rank, points / total if total else None))
+        ranked.append(RankedShot(
+            shot, rank, points / total if total else None, launches_by_time.get(shot.launch_time_seconds),
+        ))
         previous_points = points
 
-    ranked.extend(RankedShot(shot, None, None) for shot in uncertain)
+    ranked.extend(
+        RankedShot(shot, None, None, launches_by_time.get(shot.launch_time_seconds)) for shot in uncertain
+    )
     return ranked

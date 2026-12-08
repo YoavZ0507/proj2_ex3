@@ -1,10 +1,27 @@
 import unittest
+from unittest.mock import Mock
 
+from launch_detection import LaunchEvent, PullSample
 from ranking import RankedShot, rank_shots
 from scoring import ShotScore
 
 
 class ShotRankingTests(unittest.TestCase):
+    def test_keeps_the_right_launch_when_ranking_changes_the_shot_order(self):
+        first = ShotScore(1, 4.0, 0, 100, 100)
+        second = ShotScore(2, 12.0, 100, 500, 400)
+        uncertain = ShotScore(3, 17.0, 500, None, None)
+        first_launch = LaunchEvent(4.0, 3.8, PullSample(3.9, (-1, 0.5)))
+        second_launch = LaunchEvent(12.0, 11.8, PullSample(11.9, (-2, 0)))
+        third_launch = LaunchEvent(17.0)
+        read_launches = Mock(return_value=[first_launch, third_launch, second_launch])
+
+        ranked = rank_shots([first, second, uncertain], launches=read_launches())
+
+        self.assertEqual([(row.shot, row.launch) for row in ranked], [
+            (second, second_launch), (first, first_launch), (uncertain, third_launch),
+        ])
+
     def test_ranks_verified_shots_and_calculates_their_shares(self):
         first = ShotScore(1, 4.67, 0, 12000, 12000)
         second = ShotScore(2, 13.0, 12000, 30000, 18000)

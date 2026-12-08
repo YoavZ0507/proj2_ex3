@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from launch_detection import SlingshotState
+from launch_detection import PullPixels, SlingshotState
 from slingshot_classifier import BirdMatch, BirdPosition, OpenCVBirdLocator
 
 if TYPE_CHECKING:
@@ -39,7 +39,8 @@ class CalibratedBirdLocator:
         import cv2
         import numpy as np
 
-        height, width = frame.shape[:2]
+        original_height, original_width = frame.shape[:2]
+        height, width = original_height, original_width
         if height != self._frame_height:
             frame = cv2.resize(frame, (round(width * self._frame_height / height), self._frame_height))
             height, width = frame.shape[:2]
@@ -51,6 +52,8 @@ class CalibratedBirdLocator:
         fork_width = self._fork.shape[1]
         center_x = fork_x + self._anchor[0]
         center_y = fork_y + self._anchor[1]
+        scale_x, scale_y = original_width / width, original_height / height
+        original_fork = (center_x * scale_x, center_y * scale_y)
         left = max(0, round(center_x - 2.5 * fork_width))
         right = min(width, round(center_x + 4.5 * fork_width))
         top = max(0, round(center_y - 2.5 * fork_width))
@@ -71,7 +74,13 @@ class CalibratedBirdLocator:
                 continue
             _, confidence, _, (x, y) = cv2.minMaxLoc(scores, mask=possible.astype(np.uint8))
             if confidence >= threshold:
-                matches.append(BirdMatch(BirdPosition(bird.kind, float(xs[x]), float(ys[y])), bird.state, confidence))
+                bird_x = left + x + bird_width / 2
+                bird_y = top + y + bird_height / 2
+                pixels = PullPixels(original_fork, (bird_x * scale_x, bird_y * scale_y))
+                position = BirdPosition(
+                    bird.kind, (bird_x - center_x) / fork_width, (bird_y - center_y) / fork_width, pixels,
+                )
+                matches.append(BirdMatch(position, bird.state, confidence))
         return matches
 
 

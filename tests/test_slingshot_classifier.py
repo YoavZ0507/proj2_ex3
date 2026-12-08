@@ -1,12 +1,32 @@
 import sys
 import unittest
-from unittest.mock import MagicMock, Mock, patch, sentinel
+from unittest.mock import MagicMock, Mock, call, patch, sentinel
 
-from launch_detection import SlingshotState, detect_launches
-from slingshot_classifier import BirdPosition, OpenCVBirdLocator, SlingshotClassifier
+from launch_calibration import BirdReference, CalibratedBirdLocator
+from launch_detection import PullPixels, PullSample, SlingshotState, detect_launches
+from slingshot_classifier import BirdMatch, BirdPosition, OpenCVBirdLocator, SlingshotClassifier, SlingshotReading
 
 
 class SlingshotClassifierTests(unittest.TestCase):
+    def test_detailed_reading_pairs_the_state_with_the_selected_stretched_bird(self):
+        states = SlingshotState
+        ready = BirdMatch(BirdPosition("red", 0, 0), states.READY, 0.9)
+        wrong_bird = BirdMatch(BirdPosition("yellow", -2, 0.4), states.STRETCHED, 0.99)
+        pixels = PullPixels((40, 35), (15, 45))
+        stretched = BirdMatch(BirdPosition("red", -1.25, 0.5, pixels), states.STRETCHED, 0.92)
+        released = BirdMatch(BirdPosition("red", 1.5, -0.2), states.RELEASED, 0.91)
+        locate = Mock(side_effect=[[ready], [wrong_bird, stretched], [released], None])
+        classifier = SlingshotClassifier(locate)
+        frames = [sentinel.ready, sentinel.stretched, sentinel.released, sentinel.occluded]
+
+        self.assertEqual([classifier.observe_pull(frame) for frame in frames], [
+            SlingshotReading(states.READY),
+            SlingshotReading(states.STRETCHED, (-1.25, 0.5), pixels),
+            SlingshotReading(states.RELEASED),
+            SlingshotReading(states.UNKNOWN),
+        ])
+        self.assertEqual(locate.call_args_list, [call(frame) for frame in frames])
+
     def test_reports_a_launch_even_when_no_frame_shows_the_stretch(self):
         ready = BirdPosition("red", 0, 0)
         flight = BirdPosition("red", 1.5, -0.2)
@@ -51,7 +71,7 @@ class SlingshotClassifierTests(unittest.TestCase):
 
 
 class OpenCVBirdLocatorTests(unittest.TestCase):
-    def test_camera_motion_does_not_change_the_bird_position_relative_to_the_fork(self):
+    def test_camera_motion_does_not_change_the_bird_offset_or_pull_geometry(self):
         fork = Mock(shape=(10, 20))
         bird = Mock(shape=(6, 6))
         first = MagicMock(ndim=2, shape=(100, 200))
@@ -61,15 +81,21 @@ class OpenCVBirdLocatorTests(unittest.TestCase):
         cv2 = Mock()
         cv2.minMaxLoc.side_effect = [
             (0, 0.9, (0, 0), (30, 35)),
-            (0, 0.9, (0, 0), (37, 37)),
+            (0, 0.9, (0, 0), (7, 47)),
             (0, 0.9, (0, 0), (60, 50)),
-            (0, 0.9, (0, 0), (47, 47)),
+            (0, 0.9, (0, 0), (17, 57)),
         ]
 
         with patch.dict(sys.modules, {"cv2": cv2}):
             locate = OpenCVBirdLocator(fork, {"red": bird})
-            self.assertEqual(locate(first), BirdPosition("red", 0, 0))
-            self.assertEqual(locate(second), BirdPosition("red", 0, 0))
+            for seconds, frame in enumerate((first, second)):
+                with self.subTest(seconds=seconds):
+                    position = locate(frame)
+                    expected = [PullPixels((40, 40), (10, 50)), PullPixels((70, 55), (40, 65))]
+                    self.assertEqual(position, BirdPosition("red", -1.5, 0.5, expected[seconds]))
+                    sample = PullSample(seconds, (position.x, position.y))
+                    self.assertAlmostEqual(sample.distance_fork_widths, 1.581139, places=6)
+                    self.assertAlmostEqual(sample.angle_degrees, 198.434949, places=6)
 
         first.__getitem__.assert_called_once_with((slice(0, 70), slice(0, 130)))
         second.__getitem__.assert_called_once_with((slice(5, 85), slice(20, 160)))
@@ -83,3 +109,33 @@ class OpenCVBirdLocatorTests(unittest.TestCase):
             self.assertIsNone(locate(Mock(ndim=2, shape=(100, 200))))
 
         cv2.matchTemplate.assert_called_once()
+
+
+class CalibratedBirdLocatorTests(unittest.TestCase):
+    def test_maps_the_fork_and_bird_back_to_the_original_frame_after_resizing(self):
+        frame = Mock(shape=(300, 400))
+        resized = MagicMock(shape=(100, 133))
+        resized.__getitem__.return_value.shape = (75, 130)
+        cv2 = Mock()
+        cv2.resize.return_value = resized
+        cv2.matchTemplate.return_value.shape = (70, 125)
+        cv2.minMaxLoc.return_value = (0, 0.92, (0, 0), (7, 47))
+        numpy = Mock()
+        axis = MagicMock()
+        for operation in ("__add__", "__sub__", "__truediv__", "__getitem__", "__le__", "__ge__"):
+            getattr(axis, operation).return_value = axis
+        numpy.arange.return_value = numpy.abs.return_value = axis
+        axis.__and__.return_value.any.return_value = True
+        stretched = BirdReference("red", SlingshotState.STRETCHED, Mock(shape=(6, 6)))
+        locate = CalibratedBirdLocator(Mock(shape=(10, 20)), [stretched], (10, 5), 100)
+
+        with patch.dict(sys.modules, {"cv2": cv2, "numpy": numpy}), patch.object(
+            OpenCVBirdLocator, "_match", return_value=(0.9, 30, 35),
+        ):
+            match, = locate(frame)
+
+        cv2.resize.assert_called_once_with(frame, (133, 100))
+        self.assertEqual((match.position.x, match.position.y), (-1.5, 0.5))
+        self.assertAlmostEqual(match.position.pixels.fork[0], 16000 / 133)
+        self.assertAlmostEqual(match.position.pixels.bird[0], 4000 / 133)
+        self.assertEqual((match.position.pixels.fork[1], match.position.pixels.bird[1]), (120, 150))
