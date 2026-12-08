@@ -68,10 +68,8 @@ REPORT_HTML = Template("""<!doctype html>
     for (const button of document.querySelectorAll('button[data-time]')) {
       button.addEventListener('click', () => {
         recording.currentTime = Number(button.dataset.time);
-        if (button.hasAttribute('data-play')) {
-          recording.scrollIntoView({block: 'nearest'});
-          recording.play().catch(() => {});
-        }
+        recording.scrollIntoView({block: 'nearest'});
+        recording.play().catch(() => {});
       });
     }
   </script>
@@ -113,9 +111,9 @@ def _html_row(row: dict[str, int | str | None], pull_start: float | None, previe
                       f'alt="Shot {shot_number} before release, with an arrow from the fork to the bird">')
     return (
         f'<tr><td class="numeric">{rank}</td><td>{shot_number}</td>'
-        f'<td><button type="button" data-time="{timestamp}" aria-label="Jump to {clock}">{clock}</button></td>'
+        f'<td>{clock}</td>'
         f'<td class="numeric">{points}</td><td class="numeric">{share}</td>'
-        f'<td>{pull_image}<button type="button" data-time="{pull_time}" data-play '
+        f'<td>{pull_image}<button type="button" data-time="{pull_time}" '
         f'aria-label="{action} for shot {shot_number}">{action}</button></td><td>{issue}</td></tr>\n'
     )
 

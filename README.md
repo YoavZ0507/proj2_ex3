@@ -8,7 +8,7 @@ Given a gameplay recording of one Angry Birds level attempt, the analyzer finds 
 
 ## What the user gets
 
-The analyzer takes a local video file and produces an HTML report with a video player and a ranked table. Clicking a shot's timestamp seeks to its launch in the recording. A CSV export contains the same measurements for comparing runs.
+The analyzer takes a local video file and produces an HTML report with a video player and a ranked table. Each shot has one playback button. It starts at the detected pull, or at the launch if the pull start is unavailable. The launch time stays visible in the table. A CSV export contains the scores and rankings for comparing runs.
 
 | Rank | Shot | Launch time | Points added | Share of attributed points |
 | --- | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ The full Docker run on the development recording matched all six manually annota
 | **1. Select and annotate two recordings** | Choose two separately recorded attempts with multiple shots, a visible slingshot, and a readable score. Prefer the same level and game version. Confirm permission to use and show the clips. Record each launch time, the score before and after each shot, and the start of any end-of-level bonus. | Both recordings have a manual reference table for validation. |
 | **2. Measure the impact of one shot** | Extract frames around a manually marked launch, crop the scoreboard, and read the score before and after the shot settles. | The tool reproduces the manually calculated point gain for one shot in the first recording. |
 | **3. Detect launches automatically** | Use the visual sequence around the slingshot to distinguish a release from pulling back or canceling a shot. Emit one timestamp per detected launch. | The first recording produces a launch list that can be compared with the manual timestamps. |
-| **4. Build the ranking and reports** | Combine launch timestamps with score readings. Rank shots with attributable points, flag uncertain shots, and generate the HTML report and CSV. | One video produces a ranked report, and clicking a timestamp seeks to the corresponding launch. |
+| **4. Build the ranking and reports** | Combine launch timestamps with score readings. Rank shots with attributable points, flag uncertain shots, and generate the HTML report and CSV. | One video produces a ranked report, and each shot's playback button starts at its pull or launch. |
 | **5. Validate both recordings in Docker** | Build the image and run the same analyzer and settings on both recordings. Compare the detected launches, point gains, and ranking with the manual references. | Both recordings run through the same container. The evaluation reports missed or extra launches, point discrepancies, and whether the resulting order matches the manual ranking. |
 
 Use the first recording to tune the layout and detection settings. Keep the second recording for independent validation with those settings.
