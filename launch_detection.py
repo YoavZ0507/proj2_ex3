@@ -49,6 +49,12 @@ class PullSample:
             return None
         return math.degrees(math.atan2(-y, x)) % 360
 
+    @property
+    def angle_from_left_degrees(self) -> float | None:
+        """Measure from screen left, positive downward and negative upward."""
+        angle = self.angle_degrees
+        return angle - 180 if angle is not None else None
+
 
 @dataclass(frozen=True)
 class LaunchEvent:

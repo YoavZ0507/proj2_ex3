@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -89,6 +90,7 @@ class LaunchCalibration:
     locate_bird: CalibratedBirdLocator
     fps: int
     max_gap_frames: int
+    pull_reference_fork_widths: float | None = None
 
 
 def read_calibration(
@@ -115,6 +117,11 @@ def read_calibration(
         max_gap = data["max_gap_frames"]
         if type(fps) is not int or type(max_gap) is not int or min(fps, max_gap) < 1:
             raise ValueError("Calibration fps and max_gap_frames must be positive integers.")
+        pull_reference = data.get("pull_reference_fork_widths")
+        if pull_reference is not None and (
+            type(pull_reference) not in (float, int) or not math.isfinite(pull_reference) or pull_reference <= 0
+        ):
+            raise ValueError("The pull reference must be finite and positive, in fork widths.")
         fork, reference_height = crop(data["fork"])
         anchor = tuple(data["fork"]["anchor"])
         if len(anchor) != 2 or not (0 <= anchor[0] < fork.shape[1] and 0 <= anchor[1] < fork.shape[0]):
@@ -133,4 +140,4 @@ def read_calibration(
             raise ValueError("At least one calibrated bird reference is required.")
     except (KeyError, TypeError) as error:
         raise ValueError(f"Invalid launch calibration in {path}: {error}") from error
-    return LaunchCalibration(CalibratedBirdLocator(fork, birds, anchor, reference_height), fps, max_gap)
+    return LaunchCalibration(CalibratedBirdLocator(fork, birds, anchor, reference_height), fps, max_gap, pull_reference)

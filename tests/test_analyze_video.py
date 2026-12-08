@@ -70,7 +70,7 @@ class VideoAnalysisTests(unittest.TestCase):
             3.9: BirdPosition("red", -1, 0.2, last_pixels),
             4.0: flight, 11.9: ready, 12.0: flight,
         }
-        calibrate.return_value = LaunchCalibration(birds.get, fps=15, max_gap_frames=5)
+        calibrate.return_value = LaunchCalibration(birds.get, fps=15, max_gap_frames=5, pull_reference_fork_widths=2)
         extract.side_effect = fake_extract
         read_image.side_effect = lambda frame: times[int(frame.stem.rsplit("_", 1)[1])]
         render_preview.side_effect = lambda frame, pixels: b"arrow over " + frame.read_bytes()
@@ -105,6 +105,8 @@ class VideoAnalysisTests(unittest.TestCase):
             self.assertIn('data-time="3.800000" aria-label="Watch the pull for shot 1"', html)
             self.assertIn('data-time="12.000000" aria-label="Watch launch for shot 2"', html)
             self.assertIn('src="pull-1.png"', html)
+            self.assertIn("Pull angle 11° below horizontal", html)
+            self.assertIn('<meter min="0" max="100" value="51"', html)
             self.assertEqual((output / "pull-1.png").read_bytes(), b"arrow over fixture frame")
             self.assertFalse((output / "pull-2.png").exists())
             self.assertFalse(extract.call_args.args[1].parent.exists())

@@ -10,7 +10,7 @@ from string import Template
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
-from launch_detection import PullPixels
+from launch_detection import PullPixels, PullSample
 from ranking import RankedShot
 
 
@@ -41,6 +41,8 @@ REPORT_HTML = Template("""<!doctype html>
     .numeric { text-align: right; }
     .pull-preview { display: block; width: 9rem; height: auto; border-radius: .25rem; }
     .pull-note { display: block; color: #4b5447; font-size: .85rem; }
+    .pull-metrics { margin: .4rem 0; font-size: .85rem; }
+    .pull-metrics meter { display: block; width: 9rem; }
     button { font: inherit; color: #21491d; background: transparent; border: 0; padding: .15rem .2rem; text-decoration: underline; cursor: pointer; white-space: nowrap; }
     button:focus-visible, a:focus-visible { outline: 2px solid #21491d; outline-offset: 3px; }
     a { color: #21491d; }
@@ -61,6 +63,7 @@ REPORT_HTML = Template("""<!doctype html>
         <tbody>$shot_rows</tbody>
       </table>
     </div>
+    $pull_scale_note
     <p><a href="shots.csv" download>Download CSV</a></p>
   </main>
   <script>
@@ -92,7 +95,34 @@ def _report_row(result: RankedShot) -> dict[str, int | str | None]:
     }
 
 
-def _html_row(row: dict[str, int | str | None], pull_start: float | None, preview: str | None) -> str:
+def _pull_metrics(sample: PullSample | None, reference: float | None) -> str:
+    if sample is None:
+        return '<span class="pull-note">Pull measurements unavailable</span>'
+
+    angle = sample.angle_from_left_degrees
+    degrees = round(angle) if angle is not None else None
+    if degrees is None:
+        angle_label = "Unavailable"
+    elif degrees == 0:
+        angle_label = "0° (straight left)"
+    else:
+        direction = "below" if degrees > 0 else "above"
+        angle_label = f"{abs(degrees)}° {direction} horizontal"
+
+    distance = sample.distance_fork_widths
+    if reference is None:
+        power = '<span class="pull-note">Power reference unavailable</span>'
+    else:
+        percent = round(100 * min(distance / reference, 1))
+        power = (f'<span>Pull power {percent}%</span>'
+                 f'<meter min="0" max="100" value="{percent}" aria-label="Relative pull power">{percent}%</meter>')
+    return (f'<div class="pull-metrics"><div>Pull angle {angle_label}</div>{power}'
+            f'<span class="pull-note">Stretch {distance:.2f} fork widths</span></div>')
+
+
+def _html_row(
+    row: dict[str, int | str | None], pull_start: float | None, preview: str | None, metrics: str,
+) -> str:
     timestamp = str(row["launch_time_seconds"])
     minutes, remainder = divmod(round(float(timestamp) * 100), 6000)
     seconds, centiseconds = divmod(remainder, 100)
@@ -113,7 +143,7 @@ def _html_row(row: dict[str, int | str | None], pull_start: float | None, previe
         f'<tr><td class="numeric">{rank}</td><td>{shot_number}</td>'
         f'<td>{clock}</td>'
         f'<td class="numeric">{points}</td><td class="numeric">{share}</td>'
-        f'<td>{pull_image}<button type="button" data-time="{pull_time}" '
+        f'<td>{pull_image}{metrics}<button type="button" data-time="{pull_time}" '
         f'aria-label="{action} for shot {shot_number}">{action}</button></td><td>{issue}</td></tr>\n'
     )
 
@@ -163,6 +193,7 @@ def _write_pull_preview(result: RankedShot, frames: Mapping[float, Path], staged
 def write_report(
     ranked_shots: Iterable[RankedShot], video_path: Path, output_dir: Path, *,
     pull_frames: Mapping[float, Path] | None = None,
+    pull_reference_fork_widths: float | None = None,
 ) -> tuple[Path, Path]:
     """Write report.html, shots.csv, and available pull previews into a new directory."""
     if not video_path.is_file():
@@ -172,6 +203,10 @@ def write_report(
 
     frames = pull_frames if pull_frames is not None else {}
     video_src = quote(Path(os.path.relpath(video_path, output_dir)).as_posix(), safe="/")
+    scale_note = ""
+    if pull_reference_fork_widths is not None:
+        scale_note = ('<p class="pull-note">Pull power is relative to the profile’s '
+                      f'{pull_reference_fork_widths:g}-fork-width reference.</p>')
 
     output_dir.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".shot-report-", dir=output_dir.parent) as work_dir:
@@ -185,10 +220,11 @@ def write_report(
                 row = _report_row(result)
                 writer.writerow(row)
                 pull_start = result.launch.pull_start_seconds if result.launch is not None else None
+                sample = result.launch.last_stretched_sample if result.launch is not None else None
                 preview = _write_pull_preview(result, frames, staged)
-                html_rows.append(_html_row(row, pull_start, preview))
+                html_rows.append(_html_row(row, pull_start, preview, _pull_metrics(sample, pull_reference_fork_widths)))
         shot_rows = "".join(html_rows) or '<tr><td colspan="7">No launches detected.</td></tr>'
-        html = REPORT_HTML.substitute(video_src=escape(video_src, quote=True), shot_rows=shot_rows)
+        html = REPORT_HTML.substitute(video_src=escape(video_src, quote=True), shot_rows=shot_rows, pull_scale_note=scale_note)
         (staged / "report.html").write_text(html, encoding="utf-8")
         staged.rename(output_dir)
     return output_dir / "report.html", output_dir / "shots.csv"

@@ -1,8 +1,11 @@
+import json
+from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import MagicMock, Mock, call, patch, sentinel
 
-from launch_calibration import BirdReference, CalibratedBirdLocator
+from launch_calibration import BirdReference, CalibratedBirdLocator, read_calibration
 from launch_detection import PullPixels, PullSample, SlingshotState, detect_launches
 from slingshot_classifier import BirdMatch, BirdPosition, OpenCVBirdLocator, SlingshotClassifier, SlingshotReading
 
@@ -112,6 +115,29 @@ class OpenCVBirdLocatorTests(unittest.TestCase):
 
 
 class CalibratedBirdLocatorTests(unittest.TestCase):
+    def test_read_calibration_accepts_an_optional_positive_pull_reference(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        profile = directory / "profile.json"
+        frame = MagicMock(shape=(100, 120))
+        frame.__getitem__.return_value.shape = (10, 20)
+        read_image = Mock(return_value=frame)
+        reference = {"frame": "frame.png", "box": [0, 0, 20, 10]}
+        data = {
+            "fps": 15, "max_gap_frames": 5,
+            "fork": {**reference, "anchor": [10, 5]},
+            "birds": [{**reference, "kind": "red", "state": "STRETCHED"}],
+        }
+
+        profile.write_text(json.dumps(data))
+        self.assertIsNone(read_calibration(profile, directory, read_image).pull_reference_fork_widths)
+        profile.write_text(json.dumps({**data, "pull_reference_fork_widths": 2.56}))
+        self.assertEqual(read_calibration(profile, directory, read_image).pull_reference_fork_widths, 2.56)
+        for invalid in (0, -1, True, "2.56", float("inf")):
+            with self.subTest(invalid=invalid):
+                profile.write_text(json.dumps({**data, "pull_reference_fork_widths": invalid}))
+                with self.assertRaisesRegex(ValueError, "pull reference must be finite and positive"):
+                    read_calibration(profile, directory, read_image)
+
     def test_maps_the_fork_and_bird_back_to_the_original_frame_after_resizing(self):
         frame = Mock(shape=(300, 400))
         resized = MagicMock(shape=(100, 133))

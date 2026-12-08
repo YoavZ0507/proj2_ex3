@@ -1,6 +1,7 @@
 {
   "fps": 15,
   "max_gap_frames": 5,
+  "pull_reference_fork_widths": 2.56,
   "fork": {"frame": "frame_619.png", "box": [131, 176, 153, 241], "anchor": [11, 11]},
   "birds": [
     {"kind": "blue", "state": "READY", "frame": "frame_054.png", "box": [183, 182, 192, 195]},

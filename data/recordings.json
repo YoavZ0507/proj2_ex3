@@ -1,11 +1,15 @@
 {
   "game": "Angry Birds",
   "level": "Poached Eggs 1-21",
+  "score_crop": [0.8046875, 0.0555555556, 0.875, 0.1083333333],
   "annotation_method": "Manual inspection of the public YouTube player. Time ranges are approximate seconds from the start of each video, not frame-accurate timestamps.",
   "recordings": [
     {
       "id": "poached-eggs-1-21-development",
       "role": "development",
+      "title": "סרטון הפיתוח",
+      "local_file": "videoplayback.mp4",
+      "bonus_start_seconds": 46,
       "channel": "AngryBirdsNest",
       "source_url": "https://www.youtube.com/watch?v=WavzsK_v3wc",
       "reuse_permission_confirmed": false,
@@ -24,6 +28,8 @@
     {
       "id": "poached-eggs-1-21-validation",
       "role": "validation",
+      "title": "סרטון האימות",
+      "local_file": "validation.mp4",
       "channel": "Angry Birds",
       "source_url": "https://www.youtube.com/watch?v=kLJSmVu3Xj8",
       "reuse_permission_confirmed": false,

@@ -51,11 +51,14 @@ class ReportTests(unittest.TestCase):
             ShotScore(3, 12.0, 500, 600, 100),
         ], launches=[
             LaunchEvent(4.0, 3.5, PullSample(3.9, (-1, 0.25), pixels)),
-            LaunchEvent(8.0, 7.5, PullSample(7.9, (-1, 0.25), pixels)),
+            LaunchEvent(8.0, 7.5, PullSample(7.9, (-2, -2), pixels)),
             LaunchEvent(12.0),
         ])
 
-        html_path, _ = write_report(shots, self.video, self.output, pull_frames={3.9: latest, 7.9: unreadable})
+        html_path, _ = write_report(
+            shots, self.video, self.output, pull_frames={3.9: latest, 7.9: unreadable},
+            pull_reference_fork_widths=2,
+        )
 
         html = html_path.read_text(encoding="utf-8")
         self.assertIn('src="pull-1.png"', html)
@@ -66,9 +69,29 @@ class ReportTests(unittest.TestCase):
         self.assertIn('<td>00:04.00</td>', html)
         self.assertNotIn('data-time="4.000000"', html)
         self.assertEqual(html.count("Pull preview unavailable"), 2)
+        self.assertIn("Pull angle 14° below horizontal", html)
+        self.assertIn("Pull angle 45° above horizontal", html)
+        self.assertIn("Stretch 1.03 fork widths", html)
+        self.assertIn("2-fork-width reference", html)
+        self.assertIn('<meter min="0" max="100" value="52"', html)
+        self.assertIn('<meter min="0" max="100" value="100"', html)
+        self.assertEqual(html.count("<meter "), 2)
+        self.assertEqual(html.count("Pull measurements unavailable"), 1)
         self.assertEqual({path.name for path in self.output.glob("pull-*.png")}, {"pull-1.png"})
         self.assertEqual((self.output / "pull-1.png").read_bytes(), b"marked pull")
         self.assertEqual(render.call_args_list, [call(latest, pixels), call(unreadable, pixels)])
+
+    def test_report_still_shows_angle_and_distance_without_a_power_reference(self):
+        shot = ShotScore(1, 4.0, 0, 100, 100)
+        event = LaunchEvent(4.0, 3.5, PullSample(3.9, (-1, 0)))
+
+        html_path, _ = write_report(rank_shots([shot], launches=[event]), self.video, self.output)
+
+        html = html_path.read_text(encoding="utf-8")
+        self.assertIn("Pull angle 0° (straight left)", html)
+        self.assertIn("Stretch 1.00 fork widths", html)
+        self.assertIn("Power reference unavailable", html)
+        self.assertNotIn("<meter ", html)
 
     def test_reports_agree_on_ranking_points_and_uncertain_shots(self):
         shots = rank_shots([

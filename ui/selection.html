@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מנתח זריקות · Angry Birds</title>
+  <link rel="stylesheet" href="/selection.css">
+  <script src="/selection.js" type="module"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">◎</span>
+        <strong>מנתח זריקות</strong>
+        <span class="muted" lang="en">Angry Birds</span>
+      </div>
+      <ol class="screen-steps" aria-label="שלבי הניתוח">
+        <li data-step="selection" aria-current="step">בחירת סרטון</li>
+        <li data-step="work">עיבוד</li>
+        <li data-step="results">תוצאות</li>
+      </ol>
+    </div>
+  </header>
+  <main>
+    <section id="selection-screen" aria-labelledby="selection-heading">
+    <div class="intro">
+      <h1 id="selection-heading" tabindex="-1">בחירת סרטון לניתוח</h1>
+      <p>גרור סרטון משחק מהתיקיות או בחר הקלטה מהמאגר.</p>
+    </div>
+    <form id="selection-form">
+      <div class="selection-grid">
+        <section class="panel upload-panel" aria-labelledby="drop-heading">
+          <div class="drop-zone" id="drop-zone">
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <h2 id="drop-heading">גוררים סרטון לכאן</h2>
+            <p id="file-formats" dir="ltr">MP4 · MOV · WebM</p>
+            <label class="file-picker">
+              בחירה מהמחשב
+              <input id="video-file" name="video" type="file" accept=".mp4,.mov,.webm" aria-describedby="file-formats">
+            </label>
+          </div>
+          <input type="hidden" name="recording" id="recording-id">
+          <div class="selection-footer">
+            <p class="selection-status" id="selection-status" role="status">טרם נבחר סרטון</p>
+            <button class="primary" type="submit" id="analyze" disabled>נתח סרטון <span aria-hidden="true">←</span></button>
+          </div>
+          <p class="selection-error" id="selection-error" role="alert" hidden></p>
+        </section>
+        <section class="panel library" aria-labelledby="library-heading">
+          <h2 id="library-heading">מאגר הסרטונים</h2>
+          <ul class="recordings">$recordings</ul>
+        </section>
+      </div>
+    </form>
+    </section>
+    <section id="work-screen" aria-labelledby="work-heading" hidden>
+      <div class="intro">
+        <h1 id="work-heading" tabindex="-1">מנתחים את הסרטון</h1>
+        <p><bdi id="work-source"></bdi><span id="work-demo" hidden> · הרצת הדגמה</span></p>
+      </div>
+      <div class="panel work-panel">
+        <div class="work-summary">
+          <h2 id="work-stage" role="status"></h2>
+          <strong id="work-percent" dir="ltr" aria-hidden="true">0%</strong>
+        </div>
+        <progress id="work-progress" value="0" max="100" aria-label="התקדמות הניתוח"></progress>
+        <ol class="work-stages" aria-label="מצב שלבי העיבוד">
+          <li><span>חילוץ פריימים</span><span class="stage-status"></span></li>
+          <li><span>זיהוי שיגורים ומשיכות</span><span class="stage-status"></span></li>
+          <li><span>קריאת ניקוד והכנת הדוח</span><span class="stage-status"></span></li>
+        </ol>
+        <p id="analysis-error" class="selection-error" role="alert" hidden></p>
+        <div id="retry-actions" class="actions" hidden>
+          <button class="primary" type="button" id="retry">נסה שוב</button>
+          <button class="secondary" type="button" id="back-to-selection">חזרה לבחירת סרטון</button>
+        </div>
+      </div>
+    </section>
+    <section id="results-screen" aria-labelledby="results-heading" hidden>
+      <div class="intro results-intro">
+        <div>
+          <h1 id="results-heading" tabindex="-1">תוצאות הניתוח</h1>
+          <p id="results-source"></p>
+        </div>
+        <button class="secondary" type="button" id="new-selection">חזרה לבחירת סרטון</button>
+      </div>
+      <div id="report-links" class="actions" hidden>
+        <a id="open-report" class="primary" target="_blank" rel="noopener">פתח את הדוח</a>
+        <a id="download-report" class="secondary" download="shots.csv">הורד CSV</a>
+      </div>
+      <div id="demo-results" hidden>
+      <div class="result-summary" aria-label="סיכום התוצאות">
+        <span><strong id="shot-count"></strong> זריקות</span>
+        <span><strong id="total-points"></strong> נקודות לפני הבונוס</span>
+      </div>
+      <div class="selection-grid results-grid">
+        <section class="panel" aria-labelledby="ranking-heading">
+          <h2 id="ranking-heading">דירוג לפי ניקוד</h2>
+          <ol class="shot-list" id="shot-list"></ol>
+          <template id="shot-row">
+            <li><button class="shot-row" type="button" aria-pressed="false">
+              <span data-rank class="muted"></span><strong data-shot></strong><bdi data-points></bdi>
+            </button></li>
+          </template>
+        </section>
+        <section class="panel shot-detail" aria-labelledby="shot-heading" aria-live="polite">
+          <h2 id="shot-heading"></h2>
+          <dl>
+            <div><dt>תחילת משיכה</dt><dd><bdi id="shot-start"></bdi></dd></div>
+            <div><dt>זווית משיכה</dt><dd id="shot-angle"></dd></div>
+            <div><dt>עוצמת משיכה</dt><dd><bdi id="shot-power"></bdi></dd></div>
+          </dl>
+          <meter id="shot-meter" min="0" max="100" value="0" aria-label="עוצמת משיכה יחסית"></meter>
+        </section>
+      </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

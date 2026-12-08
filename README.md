@@ -10,6 +10,8 @@ Given a gameplay recording of one Angry Birds level attempt, the analyzer finds 
 
 The analyzer takes a local video file and produces an HTML report with a video player and a ranked table. Each shot has one playback button. It starts at the detected pull, or at the launch if the pull start is unavailable. The launch time stays visible in the table. A CSV export contains the scores and rankings for comparing runs.
 
+When the last stretched position is visible, the report shows the pull angle, the distance in fork widths, and a relative pull-power meter. A pull straight to the left is 0°. The default profile uses 2.56 fork widths as 100%, based on the outer limit of its stretch-search region. The meter estimates how far the bird was pulled relative to that reference. Profiles without a pull reference still show the angle and distance.
+
 | Rank | Shot | Launch time | Points added | Share of attributed points |
 | --- | --- | --- | --- | --- |
 | 1 | 2 | 00:24 | 18,000 | 50% |
@@ -19,6 +21,25 @@ The analyzer takes a local video file and produces an HTML report with a video p
 Points added are the difference between the score just before a launch and the score after the action settles. The share divides those points by the total points confidently attributed to shots in that attempt. End-of-level bonuses are excluded. If score changes overlap or the bonus cannot be separated, the affected shot still appears with its timestamp and an uncertain status. Its score and rank are left blank. If the total confidently attributed score is zero, percentage shares are left blank.
 
 The `write_report()` function in [reporting.py](reporting.py) takes ranked results, a local video path, and a new output directory. It writes `report.html` and `shots.csv` together. The HTML locates the video relative to the output directory, so keep the same directory layout when moving the files or mounting them into Docker.
+
+## Open the video selection screen
+
+From the project directory, run `python3 -B serve_ui.py` and open `http://127.0.0.1:8000`. Select a recording from the local catalog or choose a file by dragging it in or using the file picker. The catalog uses the filenames in `data/recordings.json`. Use `--video-dir` if the recordings live in another folder.
+
+The analysis button starts the real analyzer and shows its current stage. Results link to the existing HTML report and CSV under the selected output directory (`output/runs` by default). Uploaded recordings get the default scoreboard crop. Supply a catalog entry with recording-specific settings when an upload needs a different crop or a known bonus cutoff. By default the server prepares and reuses calibration frames from the development recording. Use `--reference-frames` to point at an existing reference directory.
+
+Run the real analyzer in its Docker environment if FFmpeg, OpenCV, and Tesseract are unavailable locally:
+
+```sh
+docker build -t angry-birds-analyzer .
+docker run --rm -p 127.0.0.1:8000:8000 -v "$(pwd):/workspace" \
+  --entrypoint python angry-birds-analyzer /app/serve_ui.py \
+  --host 0.0.0.0 --video-dir /workspace --output-dir /workspace/output/runs
+```
+
+Add `?demo=1` to the local URL to use the example results and `?demo=error` to simulate a failure on the first attempt and test the retry flow.
+
+Run `node --test tests/test_demo_analysis.mjs` to check the demonstration logic with mocked timing.
 
 ## Run the full report command
 

@@ -1,6 +1,7 @@
 """Analyze an Angry Birds recording and write the HTML and CSV shot reports."""
 
 import argparse
+from collections.abc import Callable
 import csv
 import json
 import math
@@ -51,6 +52,7 @@ def analyze_video(
     score_crop: list[float],
     bonus_start_seconds: float | None = None,
     profile: Path = DEFAULT_PROFILE,
+    on_stage: Callable[[int], None] | None = None,
 ) -> tuple[Path, Path]:
     """Run the calibrated analyzer from one local recording to both reports."""
     if not video.is_file():
@@ -58,6 +60,8 @@ def analyze_video(
     if output_dir.exists():
         raise FileExistsError(f"Report directory already exists: {output_dir}")
 
+    if on_stage is not None:
+        on_stage(0)
     calibration = read_calibration(profile, reference_frames, read_image)
     duration = probe_video_duration(video)
     if bonus_start_seconds is not None and not 0 < bonus_start_seconds <= duration:
@@ -71,9 +75,13 @@ def analyze_video(
         manifest = extract_clip_frames(
             video, Path(directory) / "frames", start=0, duration=sample_duration, fps=calibration.fps
         )
+        if on_stage is not None:
+            on_stage(1)
         classifier = SlingshotClassifier(calibration.locate_bird, calibration.max_gap_frames)
         grace = (calibration.max_gap_frames + 0.5) / calibration.fps
         launches = analyze_launch_events(manifest, read_image, classifier.observe_pull, unknown_grace_seconds=grace)
+        if on_stage is not None:
+            on_stage(2)
         frames = list(read_manifest(manifest))
         shots = score_sampled_shots(
             [event.launch_seconds for event in launches], frames, score_crop,
@@ -82,6 +90,7 @@ def analyze_video(
         return write_report(
             rank_shots(shots, launches=launches), video, output_dir,
             pull_frames={seconds: path for path, seconds in frames},
+            pull_reference_fork_widths=calibration.pull_reference_fork_widths,
         )
 
 
