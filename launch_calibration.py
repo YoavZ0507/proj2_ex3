@@ -20,6 +20,8 @@ SEARCH_BY_STATE = {
     SlingshotState.STRETCHED: (-2.2, -0.6, 1.3, 0.83),
     SlingshotState.RELEASED: (0.8, 3.55, 1.5, 0.88),
 }
+FORK_FALLBACK_SCALES = (0.65, 0.75, 0.85, 0.90, 0.95, 1.05, 1.10, 1.20, 1.30, 1.40)
+FORK_CONFIRMATION_FRAMES = 3
 
 
 @dataclass(frozen=True)
@@ -29,12 +31,71 @@ class BirdReference:
     image: "NDArray[np.uint8]"
 
 
+@dataclass(frozen=True)
+class _ForkMatch:
+    x: int
+    y: int
+    scale: float
+
+
 class CalibratedBirdLocator:
     def __init__(self, fork, birds: list[BirdReference], anchor: tuple[float, float], frame_height: int):
         self._fork = fork
         self._birds = birds
         self._anchor = anchor
         self._frame_height = frame_height
+        self._scaled_forks: dict[float, "NDArray[np.uint8]"] = {}
+        self._scaled_birds: dict[float, list[BirdReference]] = {}
+        self._pending_fork: _ForkMatch | None = None
+        self._pending_frames = 0
+
+    @staticmethod
+    def _resize_template(image: "NDArray[np.uint8]", scale: float) -> "NDArray[np.uint8]":
+        import cv2
+
+        height, width = image.shape
+        interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+        return cv2.resize(image, (max(1, round(width * scale)), max(1, round(height * scale))),
+                          interpolation=interpolation)
+
+    def _find_fork(self, frame: "NDArray[np.uint8]") -> _ForkMatch | None:
+        standard = OpenCVBirdLocator._match(frame, self._fork)
+        previous = self._pending_fork
+        if standard is not None:
+            _, x, y = standard
+            self._pending_fork = None
+            self._pending_frames = 0
+            return _ForkMatch(x, y, 1.0)
+
+        if not self._scaled_forks:
+            self._scaled_forks = {scale: self._resize_template(self._fork, scale) for scale in FORK_FALLBACK_SCALES}
+
+        best = None
+        best_score = 0.0
+        for scale, template in self._scaled_forks.items():
+            match = OpenCVBirdLocator._match(frame, template)
+            if match is not None and match[0] > best_score:
+                best_score, x, y = match
+                best = _ForkMatch(x, y, scale)
+
+        self._pending_fork = best
+        if best is None:
+            self._pending_frames = 0
+            return None
+        tolerance = 2 * self._scaled_forks[best.scale].shape[1]
+        consistent = (previous is not None and abs(best.scale - previous.scale) <= 0.12
+                      and math.dist((best.x, best.y), (previous.x, previous.y)) <= tolerance)
+        self._pending_frames = self._pending_frames + 1 if consistent else 1
+        return best if self._pending_frames >= FORK_CONFIRMATION_FRAMES else None
+
+    def _bird_templates(self, scale: float) -> list[BirdReference]:
+        if scale == 1.0:
+            return self._birds
+        if scale not in self._scaled_birds:
+            self._scaled_birds[scale] = [
+                BirdReference(bird.kind, bird.state, self._resize_template(bird.image, scale)) for bird in self._birds
+            ]
+        return self._scaled_birds[scale]
 
     def __call__(self, frame: "NDArray[np.uint8]") -> list[BirdMatch]:
         import cv2
@@ -45,14 +106,14 @@ class CalibratedBirdLocator:
         if height != self._frame_height:
             frame = cv2.resize(frame, (round(width * self._frame_height / height), self._frame_height))
             height, width = frame.shape[:2]
-        fork_match = OpenCVBirdLocator._match(frame, self._fork)
+        fork_match = self._find_fork(frame)
         if fork_match is None:
             return []
 
-        _, fork_x, fork_y = fork_match
-        fork_width = self._fork.shape[1]
-        center_x = fork_x + self._anchor[0]
-        center_y = fork_y + self._anchor[1]
+        fork = self._scaled_forks[fork_match.scale] if fork_match.scale != 1.0 else self._fork
+        fork_height, fork_width = fork.shape
+        center_x = fork_match.x + self._anchor[0] * fork_width / self._fork.shape[1]
+        center_y = fork_match.y + self._anchor[1] * fork_height / self._fork.shape[0]
         scale_x, scale_y = original_width / width, original_height / height
         original_fork = (center_x * scale_x, center_y * scale_y)
         left = max(0, round(center_x - 2.5 * fork_width))
@@ -62,7 +123,7 @@ class CalibratedBirdLocator:
         area = frame[top:bottom, left:right]
 
         matches = []
-        for bird in self._birds:
+        for bird in self._bird_templates(fork_match.scale):
             bird_height, bird_width = bird.image.shape
             if bird_height > area.shape[0] or bird_width > area.shape[1]:
                 continue

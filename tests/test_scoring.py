@@ -121,3 +121,52 @@ class VerifiedScoringTests(unittest.TestCase):
         self.assertIsNone(scores[0].score_after)
         self.assertIn("Fewer than two readable scores", scores[0].issue)
         self.assertIn("The start of the end-of-level bonus is unknown", scores[0].issue)
+
+    def test_uses_the_complete_nondecreasing_primary_sequence_without_calling_the_alternate(self):
+        boundaries = [4, 8, 12]
+        frames = [(Path("frame.png"), boundary - offset) for boundary in boundaries for offset in (0.2, 0.1)]
+        primary = Mock(side_effect=[0, 0, 13140, 13140, 13140, 13140])
+        alternate = Mock(return_value=13190)
+
+        shots = measure_verified_shots([4, 8], frames, primary, bonus_start_seconds=12,
+                                       alternate_read_score=alternate)
+
+        self.assertEqual([shot.points_added for shot in shots], [13140, 0])
+        alternate.assert_not_called()
+
+    def test_combines_ocr_candidates_without_forcing_an_ambiguous_final_score(self):
+        boundaries = [7.5, 14.5, 19.6, 28.2, 53.0]
+        frames = [(Path(f"{boundary}-{offset}.png"), boundary - offset)
+                  for boundary in boundaries for offset in (0.2, 0.1)]
+        primary = Mock(side_effect=[None, None, 73900, 73900, 16310, 16310, 35920, 35920, 52750, 52750])
+        alternate = Mock(side_effect=[None, None, 13900, 13900, 16310, 16310, 85920, 85920, 52780, 52780])
+
+        shots = measure_verified_shots(boundaries[:-1], frames, primary, bonus_start_seconds=boundaries[-1],
+                                       alternate_read_score=alternate)
+
+        self.assertEqual([shot.points_added for shot in shots], [None, 2410, 19610, None])
+        self.assertEqual([shot.score_before for shot in shots], [None, 13900, 16310, 35920])
+        self.assertIn("ambiguous", shots[-1].issue)
+
+    def test_falls_back_when_only_a_primary_boundary_is_missing(self):
+        frames = [(Path("frame.png"), time) for time in (3.8, 3.9, 11.8, 11.9)]
+        primary = Mock(side_effect=[None, None, 100, 100])
+        alternate = Mock(side_effect=[0, 0, 100, 100])
+
+        shot, = measure_verified_shots([4], frames, primary, bonus_start_seconds=12,
+                                        alternate_read_score=alternate)
+
+        self.assertEqual((shot.score_before, shot.score_after, shot.points_added), (0, 100, 100))
+        self.assertEqual(alternate.call_count, 4)
+
+    def test_a_repeated_outlier_does_not_poison_later_boundaries(self):
+        boundaries = [4, 8, 12, 16, 20]
+        frames = [(Path("frame.png"), boundary - offset) for boundary in boundaries for offset in (0.2, 0.1)]
+        primary = Mock(side_effect=[0, 0, 700, 700, 100, 100, 200, 200, 300, 300])
+        alternate = Mock(return_value=None)
+
+        shots = measure_verified_shots(boundaries[:-1], frames, primary, bonus_start_seconds=20,
+                                       alternate_read_score=alternate)
+
+        self.assertEqual([shot.points_added for shot in shots], [None, None, 100, 100])
+        self.assertIsNone(shots[0].score_after)

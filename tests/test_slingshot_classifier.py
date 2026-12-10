@@ -115,6 +115,56 @@ class OpenCVBirdLocatorTests(unittest.TestCase):
 
 
 class CalibratedBirdLocatorTests(unittest.TestCase):
+    def test_requires_a_consistent_scaled_fork_and_resets_on_a_standard_match(self):
+        frame = Mock(shape=(100, 200))
+        fork = Mock(shape=(20, 20))
+        resized = Mock(shape=(15, 15))
+        locate = CalibratedBirdLocator(fork, [], (8, 8), 100)
+        hits = iter([(0.8, 34, 34), (0.8, 100, 34), (0.8, 101, 34), (0.8, 102, 34)])
+
+        def match(image, template):
+            return next(hits) if template is resized else None
+
+        with patch("launch_calibration.FORK_FALLBACK_SCALES", (0.75,)), patch.object(
+            CalibratedBirdLocator, "_resize_template", return_value=resized,
+        ) as resize, patch.object(OpenCVBirdLocator, "_match", side_effect=match) as find:
+            for _ in range(3):
+                self.assertIsNone(locate._find_fork(frame))
+            result = locate._find_fork(frame)
+            self.assertEqual((result.x, result.y, result.scale), (102, 34, 0.75))
+            resize.assert_called_once_with(fork, 0.75)
+            find.reset_mock(side_effect=True)
+            find.return_value = (0.9, 35, 34)
+            self.assertEqual(locate._find_fork(frame).scale, 1.0)
+            find.assert_called_once_with(frame, fork)
+            find.side_effect = lambda image, template: (0.8, 102, 34) if template is resized else None
+            self.assertIsNone(locate._find_fork(frame))
+
+    def test_fallback_scales_the_bird_template_and_the_fork_anchor(self):
+        import numpy as np
+
+        frame = np.zeros((100, 200), dtype=np.uint8)
+        fork, scaled_fork = Mock(shape=(20, 20)), Mock(shape=(15, 15))
+        bird, scaled_bird = Mock(shape=(8, 8)), Mock(shape=(6, 6))
+        locate = CalibratedBirdLocator(fork, [BirdReference("red", SlingshotState.STRETCHED, bird)], (8, 8), 100)
+        cv2 = Mock()
+        cv2.matchTemplate.return_value = np.zeros((61, 90), dtype=np.float32)
+        cv2.minMaxLoc.return_value = (0, 0.92, (0, 0), (20, 41))
+
+        with patch.dict(sys.modules, {"cv2": cv2}), patch("launch_calibration.FORK_FALLBACK_SCALES", (0.75,)), patch.object(
+            CalibratedBirdLocator, "_resize_template", side_effect=[scaled_fork, scaled_bird],
+        ) as resize, patch.object(
+            OpenCVBirdLocator, "_match", side_effect=lambda image, template: (0.8, 34, 34) if template is scaled_fork else None,
+        ):
+            self.assertEqual(locate(frame), [])
+            self.assertEqual(locate(frame), [])
+            match, = locate(frame)
+            self.assertEqual(locate(frame), [match])
+
+        self.assertEqual(resize.call_args_list, [call(fork, 0.75), call(bird, 0.75)])
+        self.assertIs(cv2.matchTemplate.call_args.args[1], scaled_bird)
+        self.assertEqual(match.position, BirdPosition("red", -1, 0.4, PullPixels((40, 40), (25, 46))))
+
     def test_read_calibration_accepts_an_optional_positive_pull_reference(self):
         directory = Path(self.enterContext(TemporaryDirectory()))
         profile = directory / "profile.json"

@@ -75,7 +75,7 @@ class VideoAnalysisTests(unittest.TestCase):
         read_image.side_effect = lambda frame: times[int(frame.stem.rsplit("_", 1)[1])]
         render_preview.side_effect = lambda frame, pixels: b"arrow over " + frame.read_bytes()
         scores = {3.8: 0, 3.9: 0, 11.8: 13140, 11.9: 13140, 16.8: 15970, 16.9: 15970}
-        recognize.side_effect = lambda image, seconds: scores[seconds]
+        recognize.side_effect = lambda image, seconds, *, psm: scores[seconds]
         stdout = StringIO()
 
         with TemporaryDirectory() as directory, redirect_stdout(stdout):
@@ -117,5 +117,7 @@ class VideoAnalysisTests(unittest.TestCase):
         self.assertEqual(extract.call_args.kwargs["fps"], 15)
         self.assertEqual(math.ceil(extract.call_args.kwargs["duration"] * 15), 974)
         render_preview.assert_called_once_with(extract.call_args.args[1] / "frame_002.png", last_pixels)
-        prepare_image.assert_called_with(b"fixture frame", [0.8, 0.05, 0.9, 0.1])
-        self.assertEqual([entry.args[1] for entry in recognize.call_args_list], [3.9, 3.8, 11.9, 11.8, 16.9, 16.8])
+        prepare_image.assert_called_with(b"fixture frame", [0.8, 0.05, 0.9, 0.1], grayscale=False)
+        self.assertEqual([entry.args[1] for entry in recognize.call_args_list], [
+            3.9, 3.8, 11.9, 11.8, 16.9, 16.8,
+        ])

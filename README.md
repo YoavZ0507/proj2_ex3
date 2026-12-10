@@ -1,6 +1,6 @@
 # Angry Birds Shot Analyzer
 
-The full report command connects launch detection, score verification, ranking, and report generation. The Docker run on the development recording matched all six manually annotated launches and point gains. Independent validation on the second recording is still pending.
+The full report command connects launch detection, score verification, ranking, and report generation. The latest Docker run matched all six development launches and point gains. On the validation recording, it matched four of five launches with no extra detections and verified the gains for shots 2 and 3.
 
 ## Project goal
 
@@ -28,7 +28,7 @@ From the project directory, run `python3 -B serve_ui.py` and open `http://127.0.
 
 The analysis button starts the real analyzer and shows its current stage. Select a ranked shot to see its pull angle, power, and annotated frame. The playback button starts at the pull or launch and pauses at the last confirmed score reading or the next shot boundary when one is available. The standalone HTML report, CSV, and the JSON used by the interface are saved under the selected output directory (`output/runs` by default).
 
-Uploaded recordings get the default scoreboard crop. Supply a catalog entry with recording-specific settings when an upload needs a different crop or a known bonus cutoff. By default the server prepares and reuses calibration frames from the development recording. Use `--reference-frames` to point at an existing reference directory.
+Uploaded recordings get the default scoreboard crop relative to the visible game area. The analyzer samples several frames to exclude dark side or top and bottom bars before mapping the crop to the full frame. Supply a catalog entry when a recording needs a different crop or a known bonus cutoff. By default the server prepares and reuses calibration frames from the development recording. Use `--reference-frames` to point at an existing reference directory.
 
 Run the real analyzer in its Docker environment if FFmpeg, OpenCV, and Tesseract are unavailable locally:
 
@@ -53,19 +53,19 @@ docker run --rm --network none -v "$(pwd):/workspace" \
   --entrypoint python angry-birds-analyzer /app/analyze_video.py \
   /workspace/videoplayback.mp4 /workspace/output/shot-report \
   --reference-frames /workspace/output/development \
-  --score-crop 0.8046875 0.0555555556 0.875 0.1083333333 \
+  --game-score-crop 0.90625 0.0555555556 1 0.1083333333 \
   --bonus-start 46
 ```
 
-The report command reads the video duration, extracts frames at the calibration profile's frame rate, and produces the two reports in the new destination. Intermediate frames are temporary. The development run uses `46` seconds as a manually checked cutoff before the bonus. Use a cutoff that matches the recording you are analyzing. When the flag is omitted, the last shot appears as uncertain.
+The report command reads the video duration, extracts frames at the calibration profile's frame rate, and produces the reports in the new destination. Intermediate frames are temporary. Use `--game-score-crop` for coordinates inside the visible game area or `--score-crop` for a fixed crop in the full frame. The development run uses `46` seconds as a manually checked cutoff before the bonus. Use a cutoff that matches the recording you are analyzing. When the flag is omitted, the last shot appears as uncertain.
 
-The full Docker run on the development recording matched all six manually annotated launch windows and all six score gains. The report attributed 59,340 points to the six shots.
+The development recording matched all six manually annotated launch windows and attributed 59,340 points to the six shots. The validation recording used both OCR methods and verified 2,410 points for shot 2 and 19,610 for shot 3. Shot 1 had no confirmed starting score, shot 4 had an ambiguous ending score, and shot 5 was missed.
 
 ## Technical workflow
 
 1. **FFmpeg** extracts video frames with timestamps.
 2. **OpenCV** examines the slingshot area for launches and crops the on-screen score for text recognition.
-3. **Tesseract** reads the score. **Python** checks readings across neighboring frames and matches score changes to launch times.
+3. **Tesseract** first reads a thresholded score crop. **Python** checks readings across neighboring frames and uses the primary readings when every sampled boundary is confirmed and the scores never decrease. Otherwise it adds candidates from an enlarged grayscale crop and confirms values shared by the longest nondecreasing sequences.
 4. **Python** calculates points and percentage shares, ranks the shots, and writes the HTML and CSV reports.
 5. **Docker** packages the entire analyzer and its dependencies in one container. The container reads the video from a mounted input directory and writes the reports to a mounted output directory.
 
@@ -180,7 +180,7 @@ The command prints JSON such as `{"launch_times_seconds": [40.8]}`. The template
 
 ### Run the calibrated launch checks
 
-The [calibration profile](data/launch-calibration.json) specifies reference crops from the development recording for the fork and for blue, red, and yellow birds. The locator compares each bird pose in its expected area relative to the fork. It can bridge a short gap in visibility when the same bird is subsequently seen moving forward.
+The [calibration profile](data/launch-calibration.json) specifies reference crops from the development recording for the fork and for blue, red, and yellow birds. If the original fork template has no match, the locator also tries resized templates. A scaled match must stay consistent for three consecutive frames. The locator then scales the bird templates and search area to the fork. It can bridge a short gap in visibility when the same bird is subsequently seen moving forward.
 
 First extract the development recording from time zero at 15 fps so the profile can load its numbered reference frames. Reuse the two-second clip extracted above for the calibration check.
 

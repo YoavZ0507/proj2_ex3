@@ -27,6 +27,13 @@ class _BoundaryScore:
     issue: str | None = None
 
 
+@dataclass(frozen=True)
+class _ScoreCandidate:
+    boundary: int
+    score: int
+    seconds: float
+
+
 def _validate_times(times: list[float], label: str) -> None:
     if any(not math.isfinite(seconds) or seconds < 0 for seconds in times) or any(
         start >= end for start, end in pairwise(times)
@@ -97,14 +104,56 @@ def _confirm_score(
     return _BoundaryScore(issue="Fewer than two readable scores")
 
 
+def _candidate_paths(candidates: list[_ScoreCandidate], *, reverse: bool = False) -> list[tuple[int, int]]:
+    """Count the longest monotonic paths ending at each candidate in traversal order."""
+    ordered = candidates[::-1] if reverse else candidates
+    direction = -1 if reverse else 1
+    paths = []
+    for candidate in ordered:
+        longest, count = 1, 1
+        for previous, (length, ways) in zip(ordered, paths):
+            if previous.boundary == candidate.boundary or direction * (previous.score - candidate.score) > 0:
+                continue
+            if length + 1 > longest:
+                longest, count = length + 1, ways
+            elif length + 1 == longest:
+                count += ways
+        paths.append((longest, count))
+    return paths[::-1] if reverse else paths
+
+
+def _resolve_score_sequence(readings: list[tuple[_BoundaryScore, _BoundaryScore]]) -> list[_BoundaryScore]:
+    """Confirm values present in every sequence that explains the most boundaries."""
+    candidates = []
+    resolved = []
+    for boundary, pair in enumerate(readings):
+        scores = {}
+        for reading in pair:
+            if reading.score is not None and reading.seconds is not None:
+                scores[reading.score] = max(reading.seconds, scores.get(reading.score, reading.seconds))
+        candidates.extend(_ScoreCandidate(boundary, score, seconds) for score, seconds in scores.items())
+        issue = "The OCR score is ambiguous or inconsistent with the score sequence" if scores else pair[0].issue
+        resolved.append(_BoundaryScore(issue=issue))
+
+    forward = _candidate_paths(candidates)
+    backward = _candidate_paths(candidates, reverse=True)
+    longest = max((length for length, _ in forward), default=0)
+    total_paths = sum(ways for length, ways in forward if length == longest)
+    for candidate, (before, prefixes), (after, suffixes) in zip(candidates, forward, backward, strict=True):
+        if before + after - 1 == longest and prefixes * suffixes == total_paths:
+            resolved[candidate.boundary] = _BoundaryScore(candidate.score, candidate.seconds)
+    return resolved
+
+
 def measure_verified_shots(
     launch_times: Iterable[float],
     frames: Iterable[tuple[Path, float]],
     read_score: Callable[[Path, float], int | None],
     *,
     bonus_start_seconds: float | None = None,
+    alternate_read_score: Callable[[Path, float], int | None] | None = None,
 ) -> list[ShotScore]:
-    """Confirm each shared boundary from up to five recent frames strictly before it."""
+    """Use a complete, nondecreasing primary sequence, or reconcile both OCR methods."""
     launches = list(launch_times)
     boundaries = launches if bonus_start_seconds is None else [*launches, bonus_start_seconds]
     _validate_times(boundaries, "Shot boundaries")
@@ -116,19 +165,34 @@ def measure_verified_shots(
     _validate_times(sample_times, "Frame timestamps")
 
     confirmed = []
+    boundary_windows = []
     first_sample = 0
     last_score = None
     for boundary in boundaries:
         end = bisect_left(sample_times, boundary, lo=first_sample)
         start = bisect_left(sample_times, boundary - 0.4, lo=max(first_sample, end - 5), hi=end)
-        reading = _confirm_score(samples[start:end], read_score)
-        if reading.score is not None:
+        boundary_samples = samples[start:end]
+        reading = _confirm_score(boundary_samples, read_score)
+        if alternate_read_score is not None:
+            boundary_windows.append(boundary_samples)
+        elif reading.score is not None:
             if last_score is not None and reading.score < last_score:
                 reading = _BoundaryScore(issue=f"The score decreased from {last_score} to {reading.score}")
             else:
                 last_score = reading.score
         confirmed.append(reading)
         first_sample = end
+
+    if alternate_read_score is not None:
+        primary_scores = [reading.score for reading in confirmed if reading.score is not None]
+        primary_is_consistent = len(primary_scores) == len(confirmed) and all(
+            before <= after for before, after in pairwise(primary_scores)
+        )
+        if not primary_is_consistent:
+            confirmed = _resolve_score_sequence([
+                (reading, _confirm_score(window, alternate_read_score))
+                for reading, window in zip(confirmed, boundary_windows, strict=True)
+            ])
 
     if bonus_start_seconds is None:
         confirmed.append(_BoundaryScore(issue="The start of the end-of-level bonus is unknown"))

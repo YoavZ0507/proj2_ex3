@@ -15,7 +15,7 @@ from launch_calibration import read_calibration
 from ranking import rank_shots
 from reporting import write_report
 from slingshot_classifier import SlingshotClassifier
-from video_score import score_sampled_shots
+from video_score import resolve_game_score_crop, score_sampled_shots
 
 
 DEFAULT_PROFILE = Path(__file__).resolve().parent / "data" / "launch-calibration.json"
@@ -50,6 +50,7 @@ def analyze_video(
     *,
     reference_frames: Path,
     score_crop: list[float],
+    score_crop_in_game: bool = False,
     bonus_start_seconds: float | None = None,
     profile: Path = DEFAULT_PROFILE,
     on_stage: Callable[[int], None] | None = None,
@@ -83,6 +84,10 @@ def analyze_video(
         if on_stage is not None:
             on_stage(2)
         frames = list(read_manifest(manifest))
+        if score_crop_in_game and launches:
+            sample_indices = sorted({len(frames) * n // 10 for n in range(1, 10)})
+            samples = (read_image(frames[index][0]) for index in sample_indices)
+            score_crop = resolve_game_score_crop((frame for frame in samples if frame is not None), score_crop)
         shots = score_sampled_shots(
             [event.launch_seconds for event in launches], frames, score_crop,
             bonus_start_seconds=bonus_start_seconds,
@@ -100,9 +105,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("output", type=Path, help="New directory for report.html and shots.csv")
     parser.add_argument("--profile", type=Path, default=DEFAULT_PROFILE, help="Launch calibration JSON")
     parser.add_argument("--reference-frames", type=Path, required=True, help="Calibrated development PNGs")
-    parser.add_argument(
-        "--score-crop", type=float, nargs=4, required=True, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
+    crops = parser.add_mutually_exclusive_group(required=True)
+    crops.add_argument(
+        "--score-crop", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
         help="Edges of the scoreboard crop as fractions of the video frame",
+    )
+    crops.add_argument(
+        "--game-score-crop", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
+        help="Edges of the scoreboard crop as fractions of the game picture, excluding black bars",
     )
     parser.add_argument("--bonus-start", type=float, help="Known start of the end-of-level bonus in seconds")
     args = parser.parse_args(argv)
@@ -112,7 +122,8 @@ def main(argv: list[str] | None = None) -> None:
             args.video,
             args.output,
             reference_frames=args.reference_frames,
-            score_crop=args.score_crop,
+            score_crop=args.game_score_crop if args.game_score_crop is not None else args.score_crop,
+            score_crop_in_game=args.game_score_crop is not None,
             bonus_start_seconds=args.bonus_start,
             profile=args.profile,
         )

@@ -42,9 +42,10 @@ class AnalysisRuns:
         for recording in data["recordings"]:
             if recording["id"] == recording_id:
                 source = self._catalog_path(recording)
+                settings = data | recording
                 return self._start(
                     source.suffix.lower(), lambda target: shutil.copyfile(source, target),
-                    recording.get("score_crop", data["score_crop"]), recording.get("bonus_start_seconds"),
+                    settings["score_crop"], settings.get("score_crop_in_game", False), recording.get("bonus_start_seconds"),
                 )
         raise ValueError("הסרטון שנבחר אינו קיים במאגר.")
 
@@ -59,9 +60,10 @@ class AnalysisRuns:
                     video.write(chunk)
                     remaining -= len(chunk)
 
-        return self._start(Path(filename).suffix.lower(), save, self._recordings()["score_crop"], None)
+        data = self._recordings()
+        return self._start(Path(filename).suffix.lower(), save, data["score_crop"], data.get("score_crop_in_game", False), None)
 
-    def _start(self, suffix, save, score_crop, bonus_start):
+    def _start(self, suffix, save, score_crop, score_crop_in_game, bonus_start):
         if suffix not in VIDEO_TYPES:
             raise ValueError("יש לבחור סרטון בפורמט MP4, MOV או WebM.")
         run_id = uuid4().hex
@@ -71,7 +73,7 @@ class AnalysisRuns:
         try:
             save(video)
             self._update(run_id, status="queued", stage=-1)
-            self.executor.submit(self._run, run_id, video, score_crop, bonus_start)
+            self.executor.submit(self._run, run_id, video, score_crop, score_crop_in_game, bonus_start)
         except Exception:
             with self.lock:
                 self.jobs.pop(run_id, None)
@@ -93,12 +95,13 @@ class AnalysisRuns:
         )
         return self.reference_frames
 
-    def _run(self, run_id, video, score_crop, bonus_start):
+    def _run(self, run_id, video, score_crop, score_crop_in_game, bonus_start):
         try:
             self._update(run_id, status="running", stage=0)
             self.analyzer(
                 video, video.parent / "report", reference_frames=self._references(), score_crop=score_crop,
-                bonus_start_seconds=bonus_start, on_stage=lambda stage: self._update(run_id, stage=stage),
+                score_crop_in_game=score_crop_in_game, bonus_start_seconds=bonus_start,
+                on_stage=lambda stage: self._update(run_id, stage=stage),
             )
             self._update(run_id, status="complete", stage=3, report=f"/runs/{run_id}/report/report.html",
                          csv=f"/runs/{run_id}/report/shots.csv", results=f"/runs/{run_id}/report/results.json")

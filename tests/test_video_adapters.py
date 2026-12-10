@@ -64,7 +64,12 @@ class VideoScoreTests(unittest.TestCase):
     @patch("video_score.prepare_score_image", return_value=b"processed crop")
     def test_score_sampled_shots_reads_pngs_and_skips_unreadable_frames(self, prepare, recognize):
         crop = [0.8, 0.0, 1.0, 0.2]
-        recognize.side_effect = [ValueError("Unreadable score"), 100, 100, 102, 102]
+        def recognise(image, seconds, *, psm):
+            if psm == 8 and seconds < 4:
+                raise ValueError("Unreadable score")
+            return 100 if seconds < 4 else 102
+
+        recognize.side_effect = recognise
         with TemporaryDirectory() as directory:
             frames = [(Path(directory) / f"{seconds}.png", seconds) for seconds in [3.7, 3.8, 3.9, 11.8, 11.9, 12.0]]
             for path, _ in frames:
@@ -72,8 +77,11 @@ class VideoScoreTests(unittest.TestCase):
             shot, = score_sampled_shots([4], frames, crop, bonus_start_seconds=12)
 
         self.assertEqual((shot.score_before, shot.score_after, shot.points_added), (100, 102, 2))
-        self.assertEqual([entry.args[1] for entry in recognize.call_args_list], [3.9, 3.8, 3.7, 11.9, 11.8])
-        prepare.assert_called_with(b"sampled frame", crop)
+        self.assertEqual([(entry.args[1], entry.kwargs["psm"]) for entry in recognize.call_args_list], [
+            (3.9, 8), (3.8, 8), (3.7, 8), (11.9, 8), (11.8, 8), (3.9, 7), (3.8, 7), (11.9, 7), (11.8, 7),
+        ])
+        prepare.assert_any_call(b"sampled frame", crop, grayscale=False)
+        prepare.assert_any_call(b"sampled frame", crop, grayscale=True)
 
 
 class VideoInputTests(unittest.TestCase):

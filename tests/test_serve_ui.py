@@ -51,6 +51,7 @@ class AnalysisRunTests(unittest.TestCase):
         crop = [0.8, 0.05, 0.9, 0.1]
         catalog.write_text(json.dumps({
             "score_crop": crop,
+            "score_crop_in_game": True,
             "recordings": [{"id": "development", "local_file": "dev.mp4", "bonus_start_seconds": 46}],
         }))
         (root / "dev.mp4").write_bytes(b"catalog video")
@@ -81,6 +82,7 @@ class AnalysisRunTests(unittest.TestCase):
         self.assertEqual((runs.output_dir / second / "video.mov").read_bytes(), b"user video")
         self.assertEqual([call.kwargs["bonus_start_seconds"] for call in fake.call_args_list], [46, None, None])
         self.assertEqual(fake.call_args_list[0].kwargs["score_crop"], crop)
+        self.assertTrue(all(call.kwargs["score_crop_in_game"] for call in fake.call_args_list))
         self.assertEqual(fake.call_args_list[0].kwargs["reference_frames"], refs)
         self.assertEqual(runs.status(first)["report"], f"/runs/{first}/report/report.html")
         self.assertEqual(runs.status(second)["status"], "complete")
